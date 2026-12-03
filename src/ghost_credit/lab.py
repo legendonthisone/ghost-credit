@@ -415,8 +415,12 @@ _PAGE_JS = r"""
     if (record.checked_at) { meta.push(shortTime(record.checked_at)); }
     if (record.channel) { meta.push(record.channel); }
     if (meta.length) { card.appendChild(el("div", null, meta.join(" | "))); }
-    addList(card, "Warning signs", flagSentences(record.red_flags));
-    addList(card, "Reasons", record.reasons);
+    var warnings = flagSentences(record.red_flags);
+    addList(card, "Warning signs", warnings);
+    // Show only reasons not already listed as warning signs, so nothing repeats.
+    addList(card, "Reasons", (record.reasons || []).filter(function (r) {
+      return warnings.indexOf(r) < 0;
+    }));
     addList(card, "Extra care", record.risk_notes);
     return card;
   }
