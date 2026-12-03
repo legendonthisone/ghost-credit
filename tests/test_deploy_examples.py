@@ -39,7 +39,7 @@ def test_permission_policy_is_least_privilege() -> None:
         "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0"
     )
     assert vision["Resource"] == (
-        "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0"
+        "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-pro-v1:0"
     )
     assert logs["Resource"] == (
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/ghost-credit:*"

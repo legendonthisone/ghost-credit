@@ -4,8 +4,8 @@ Usage:  python scripts/run_receipt_benchmark.py <folder-outside-the-repo>
 
 The folder holds receipt images and a README.md that lists each case: a case
 number, a label (for example FAKE, SUSPECTED or GENUINE) and the amount. This
-script reads each image with VisionScreenshotReader (the real Nova Lite model,
-so it costs a few cents; run it yourself) and runs run_check with no Paystack
+script reads each image with VisionScreenshotReader (the real Nova Pro model,
+about NGN 3 per image; run it yourself) and runs run_check with no Paystack
 key and a demo MERCHANT_ACCOUNT_HINTS value.
 
 It writes docs/receipt-benchmark.md with: case number, label, verdict, red

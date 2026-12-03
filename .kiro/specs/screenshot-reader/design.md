@@ -2,7 +2,7 @@
 
 ## Overview
 
-`ScreenshotReader.read(image_bytes: bytes) -> ParsedAlert` reads a bank transfer screenshot and returns the same `ParsedAlert` that `parse_sms_alert` returns for an SMS. Two implementations exist: `FakeScreenshotReader` (recorded JSON, no model) and `VisionScreenshotReader`, which asks Amazon Nova Lite (`amazon.nova-lite-v1:0`, us-east-1) through Bedrock Converse to copy the payment fields out of the image. It is on only when `SCREENSHOT_READER=vision`.
+`ScreenshotReader.read(image_bytes: bytes) -> ParsedAlert` reads a bank transfer screenshot and returns the same `ParsedAlert` that `parse_sms_alert` returns for an SMS. Two implementations exist: `FakeScreenshotReader` (recorded JSON, no model) and `VisionScreenshotReader`, which asks Amazon Nova Pro (`amazon.nova-pro-v1:0`, us-east-1) through Bedrock Converse to copy the payment fields out of the image. It is on only when `SCREENSHOT_READER=vision`.
 
 The recorded JSON supplies fields and an edit signs report. The validator also runs the alert-parser text rules (`scan_text_flags`) on the screenshot's text fields and sets those red flags itself. The reader never decides a verdict, and a screenshot alone never yields better than UNVERIFIED. The Rules_Engine decides, per `.kiro/steering/payments-nigeria.md`.
 

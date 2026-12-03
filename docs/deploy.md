@@ -43,7 +43,7 @@ One Lambda function called `ghost-credit` (Python 3.12, 256 MB, 30 seconds) behi
    | `WHATSAPP_PHONE_NUMBER_ID` | The phone number id from the WhatsApp setup page. |
    | `PAYSTACK_SECRET_KEY` | The Paystack test secret key. The script refuses anything that is not a test key. |
    | `EXPLAINER` | `template` (free). Leave empty to use `template`. |
-   | `SCREENSHOT_READER` | `fake` (free, the default) or `vision`. `vision` reads screenshots with Amazon Nova Lite, which costs a small amount per image. Leave empty to use `fake`. |
+   | `SCREENSHOT_READER` | `fake` (free, the default) or `vision`. `vision` reads screenshots with Amazon Nova Pro, which costs about NGN 3 per screenshot. Leave empty to use `fake`. |
    | `MERCHANT_CATEGORY` | For example `spa`. Leave empty to use `other`. |
    | `MERCHANT_ACCOUNT_HINTS` | Comma-separated last 4 digits and account-name fragments of the shop's Paystack-linked account, for example `1234,my shop`. A receipt paid to a different account is flagged. Leave empty to turn this check off. |
    | `PAYSTACK_REF_PATTERN` | A regular expression for Paystack payment-page references. Leave empty to use `^T\d{12,18}$` (capital T and 12 to 18 digits). |
@@ -75,7 +75,7 @@ It also creates two DynamoDB tables if they are missing (pay per request, expiry
 
 The role may only do these things in `us-east-1`:
 
-- Call the `amazon.nova-micro-v1:0` model (reply wording) and the `amazon.nova-lite-v1:0` model (screenshot reading), and write its own logs.
+- Call the `amazon.nova-micro-v1:0` model (reply wording) and the `amazon.nova-pro-v1:0` model (screenshot reading), and write its own logs.
 - `PutItem` and `Scan` on `ghost-credit-checks`.
 - `GetItem` and `PutItem` on `ghost-credit-used-refs`. Nothing else.
 

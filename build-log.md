@@ -185,3 +185,9 @@ Credits used today
 - See the Kiro meter.
 Next
 - Run the receipt benchmark, add its table to the README, deploy.
+## Day 7 later, Nova Pro and session ID fallback (Sun 29 Nov)
+- Screenshot reader switched from Nova Lite to Nova Pro (amazon.nova-pro-v1:0, temperature 0, timeout 15 seconds) for better reading of small print. Cost is about NGN 3 per screenshot. The deploy script's IAM permission, README, PRIVACY.md, docs and tests now name Nova Pro.
+- Session ID fallback: when the session ID is not 30 digits but the reference is NXG plus 30 digits, those digits are used. When both are 30 digits and differ, the read is unreliable and the session ID rule is skipped. Digits are never invented or repaired.
+- 705 tests passing (up from 699).
+Credits used today
+- See the Kiro meter.

@@ -13,7 +13,7 @@ Every answer except ALIVE ends with: "Check your own bank app before releasing g
 
 ## What it does
 
-1. Reads the alert (SMS text, screenshot, or both). Screenshots are read by Amazon Nova Lite, which only copies the fields. Our code converts the amount and decides everything else.
+1. Reads the alert (SMS text, screenshot, or both). Screenshots are read by Amazon Nova Pro, which only copies the fields. Our code converts the amount and decides everything else.
 2. Runs the red-flag rules on the text: phone-number sender, missing balance line, odd amount, odd date, pressure to release now, "transfer request" wording, links, a payment made to an account that is not the shop's, and a session ID whose embedded time contradicts the printed time.
 3. Asks Paystack only when it can. That means the alert carries a Paystack-shaped reference (a prefix from `PAYSTACK_REF_PREFIXES`, default `GC-`, or a match for `PAYSTACK_REF_PATTERN`, default `^T\d{12,18}$`, the format of Paystack payment-page references), or the person paid matches the shop's Paystack-linked account (`MERCHANT_ACCOUNT_HINTS`).
 4. Chooses the verdict by fixed rules. No AI writes or changes a verdict reply. The reply is a fixed headline, the red flags in plain English, fixed risk notes and the bank-app reminder.
@@ -32,7 +32,7 @@ Every answer except ALIVE ends with: "Check your own bank app before releasing g
 ```
 WhatsApp (Meta Cloud API) -> Lambda Function URL -> whatsapp.py
                                                     |
-        text -> parser.py      image -> screenshot.py (Nova Lite copies fields)
+        text -> parser.py      image -> screenshot.py (Nova Pro copies fields)
                       \              /
                        merge (pipeline.py) -> session_id.py (flag)
                                                     |

@@ -3,7 +3,7 @@
 A screenshot reader turns the bytes of a bank transfer screenshot into the same
 ``ParsedAlert`` that the SMS parser returns. This module holds the shared
 limits, the reader interface, the fake reader used by every test and the
-vision reader that asks Amazon Bedrock (Nova Lite) to read the payment fields.
+vision reader that asks Amazon Bedrock (Nova Pro) to read the payment fields.
 
 Only ``VisionScreenshotReader`` makes a network call, and only when the
 ``SCREENSHOT_READER`` setting is ``vision``. Images stay in memory. They are
@@ -33,10 +33,10 @@ _LOG = logging.getLogger("ghost_credit.screenshot")
 _LOG.setLevel(logging.INFO)  # so the one-line vision log shows in Lambda logs
 
 # Settings for the vision reader.
-VISION_MODEL_ID = "amazon.nova-lite-v1:0"
+VISION_MODEL_ID = "amazon.nova-pro-v1:0"
 VISION_REGION = "us-east-1"
 VISION_MAX_TOKENS = 300
-VISION_TIMEOUT_SECONDS = 10
+VISION_TIMEOUT_SECONDS = 15
 
 # Largest image the vision reader accepts (the WhatsApp image limit).
 MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024
@@ -301,7 +301,7 @@ class FakeScreenshotReader:
             return alert
 
 
-# --- Vision reader (Amazon Bedrock, Nova Lite) -------------------------------
+# --- Vision reader (Amazon Bedrock, Nova Pro) -------------------------------
 
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _JPEG_MAGIC = b"\xff\xd8\xff"
@@ -459,7 +459,7 @@ def _reply_text(response: object) -> str | None:
 
 
 class VisionScreenshotReader:
-    """Read a screenshot with Amazon Nova Lite through Bedrock Converse.
+    """Read a screenshot with Amazon Nova Pro through Bedrock Converse.
 
     Why: owners send screenshots, and the payment fields must be pulled out
     before the rules can run. The model only copies fields. It never sets a

@@ -11,15 +11,17 @@ hour, so that gap is accepted too. Pure functions: no network, files or clock.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 
-__all__ = ["session_id_date_mismatch", "TOLERANCE"]
+__all__ = ["session_id_date_mismatch", "choose_session_id", "TOLERANCE"]
 
 TOLERANCE = timedelta(minutes=5)
 _ID_LENGTH = 30
 _CODE_LENGTH = 6
 _STAMP_LENGTH = 12
 _UTC_GAP = timedelta(hours=1)
+_NXG_RE = re.compile(r"NXG([0-9]{30})", re.ASCII)
 
 
 def _is_thirty_digits(value: object) -> bool:
@@ -70,3 +72,24 @@ def session_id_date_mismatch(session_id: object, printed_time: object) -> bool:
         )
     except Exception:  # noqa: BLE001 - a failed check must never stop a receipt check
         return False
+
+def choose_session_id(session_id: object, claimed_reference: object) -> object:
+    """Pick which session ID the date rule should check, or None to skip it.
+
+    Some receipts print the same 30 digits twice: as the session ID and inside a
+    reference written NXG + 30 digits. The image reader sometimes misreads one.
+    If both are 30 digits and they differ, the read is unreliable, so the rule is
+    skipped. If only the reference has 30 digits, it is used. Digits are never
+    invented, padded or repaired.
+    """
+    ref_digits = None
+    if isinstance(claimed_reference, str):
+        found = _NXG_RE.fullmatch(claimed_reference)
+        ref_digits = found.group(1) if found else None
+    if _is_thirty_digits(session_id):
+        if ref_digits is None or ref_digits == session_id:
+            return session_id
+        return None
+    if ref_digits is not None:
+        return ref_digits
+    return session_id

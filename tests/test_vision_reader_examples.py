@@ -40,7 +40,7 @@ def test_recorded_image_gives_the_fields_and_the_right_request() -> None:
     assert alert.sender_id is None and alert.red_flags == []
     assert len(client.calls) == 1
     call = client.calls[0]
-    assert call["modelId"] == "amazon.nova-lite-v1:0"
+    assert call["modelId"] == "amazon.nova-pro-v1:0"
     assert call["inferenceConfig"]["maxTokens"] == 300
     block = call["messages"][0]["content"][0]["image"]
     assert block["format"] == "png" and block["source"]["bytes"] == image
@@ -55,7 +55,7 @@ def test_jpeg_is_sent_as_jpeg() -> None:
 
 
 def test_client_is_built_with_region_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The real client path asks for bedrock-runtime, us-east-1 and a 10 s timeout."""
+    """The real client path asks for bedrock-runtime, us-east-1 and a 15 s timeout."""
     made: list[tuple] = []
     config_args: list[dict] = []
 
@@ -77,7 +77,7 @@ def test_client_is_built_with_region_and_timeout(monkeypatch: pytest.MonkeyPatch
     assert VisionScreenshotReader().read(png_payload()).amount_kobo == 4_500_000
     assert [name for name, _ in made] == ["bedrock-runtime"]
     assert made[0][1]["region_name"] == "us-east-1"
-    assert config_args[0]["read_timeout"] == 10 and config_args[0]["connect_timeout"] == 10
+    assert config_args[0]["read_timeout"] == 15 and config_args[0]["connect_timeout"] == 15
 
 
 @pytest.mark.parametrize(

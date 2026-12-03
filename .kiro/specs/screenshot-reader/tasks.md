@@ -147,7 +147,7 @@ Implementation is in Python 3.10+, matching the design and `src/ghost_credit/par
     - _Requirements: 1.4, 9.1_
 
 - [x] 9. Vision reader (28 Nov)
-  - [x] 9.1 Replace the stub with `VisionScreenshotReader` (Bedrock Converse, Nova Lite, 300 tokens, 10 s) and add `get_screenshot_reader`
+  - [x] 9.1 Replace the stub with `VisionScreenshotReader` (Bedrock Converse, Nova Pro, 300 tokens, 10 s) and add `get_screenshot_reader`
     - _Requirements: 3.1 to 3.8, 8.5_
   - [x] 9.2 Tests with a fake client: good reply, bad JSON, failing client, oversize, wrong type, no bytes in logs
     - _Requirements: 9.8_

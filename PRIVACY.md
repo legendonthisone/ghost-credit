@@ -19,7 +19,7 @@ Ghost Credit is a fake credit alert checker built by LGND Studio Services, Lagos
 - To stop one payment receipt being used twice, we keep a scrambled (hashed) version of the payment reference for 30 days, then it is deleted automatically. We do not keep the reference itself, and the scrambled version cannot be turned back into it.
 - Message IDs are held in memory for a short time to avoid answering the same message twice, then discarded.
 - Our server logs record only step names and error types, never message text, phone numbers or keys.
-- Screenshots are read in memory by Amazon Bedrock (Amazon Nova Lite) to pull out the payment fields (amount, bank, reference, date and balance), then discarded. They are never stored and never logged.
+- Screenshots are read in memory by Amazon Bedrock (Amazon Nova Pro) to pull out the payment fields (amount, bank, reference, date and balance), then discarded. They are never stored and never logged.
 
 ## Sharing
 We do not sell or share your data. Messages pass through Meta (WhatsApp), Amazon Web Services and Paystack only as needed to answer you.

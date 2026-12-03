@@ -2,7 +2,7 @@
 
 ## Introduction
 
-screenshot-reader reads a bank transfer screenshot and returns the same `ParsedAlert` that the alert-parser feature returns for an SMS (see `.kiro/specs/alert-parser/` and `src/ghost_credit/parser.py`). The entry point is the interface `ScreenshotReader.read(image_bytes) -> ParsedAlert`. Two implementations exist: `FakeScreenshotReader`, which returns recorded JSON for tests, and `VisionScreenshotReader`, which reads the image with Amazon Nova Lite (`amazon.nova-lite-v1:0`, us-east-1) through Amazon Bedrock Converse. The vision reader is on only when `SCREENSHOT_READER=vision`; the default is the fake. Ayobami named this model for the screenshot phase (28 Nov). Tests never call it.
+screenshot-reader reads a bank transfer screenshot and returns the same `ParsedAlert` that the alert-parser feature returns for an SMS (see `.kiro/specs/alert-parser/` and `src/ghost_credit/parser.py`). The entry point is the interface `ScreenshotReader.read(image_bytes) -> ParsedAlert`. Two implementations exist: `FakeScreenshotReader`, which returns recorded JSON for tests, and `VisionScreenshotReader`, which reads the image with Amazon Nova Pro (`amazon.nova-pro-v1:0`, us-east-1) through Amazon Bedrock Converse. The vision reader is on only when `SCREENSHOT_READER=vision`; the default is the fake. Ayobami named this model for the screenshot phase (28 Nov). Tests never call it.
 
 The feature also provides the shared validation function `build_alert_from_response`, which turns recorded JSON into a ParsedAlert. It also computes `screenshot_phash` (a perceptual hash used by the pattern network contract in `docs/pattern-network-contract.md`) and adds the `SCREENSHOT_EDIT_SIGNS` red flag from `.kiro/steering/payments-nigeria.md`.
 
@@ -19,7 +19,7 @@ Scope boundaries:
 
 - **Screenshot_Reader**: The interface `ScreenshotReader` with the method `read(image_bytes: bytes) -> ParsedAlert`.
 - **Fake_Reader**: The class `FakeScreenshotReader`, a Screenshot_Reader that returns recorded JSON for tests and calls no model.
-- **Vision_Reader**: The class `VisionScreenshotReader`, a Screenshot_Reader that sends the image to Amazon Nova Lite through Bedrock Converse and returns the fields it reads.
+- **Vision_Reader**: The class `VisionScreenshotReader`, a Screenshot_Reader that sends the image to Amazon Nova Pro through Bedrock Converse and returns the fields it reads.
 - **Response_Validator**: The shared function `build_alert_from_response(model_output, phash)` that validates recorded JSON text and builds a ParsedAlert. Fake_Reader calls it.
 - **ParsedAlert**: The frozen dataclass in `src/ghost_credit/parser.py` that holds the fields extracted from one alert.
 - **Red_Flag_Code**: A string in `RED_FLAG_CODES` that names one red flag.
@@ -66,7 +66,7 @@ Scope boundaries:
 
 #### Acceptance Criteria
 
-1. WHEN `read` is called on Vision_Reader with a JPEG or PNG of 1 to 5,242,880 bytes, THE Vision_Reader SHALL call Bedrock Converse once with model `amazon.nova-lite-v1:0` in `us-east-1`, the image bytes, `maxTokens` 300 and a 10 second timeout.
+1. WHEN `read` is called on Vision_Reader with a JPEG or PNG of 1 to 5,242,880 bytes, THE Vision_Reader SHALL call Bedrock Converse once with model `amazon.nova-pro-v1:0` in `us-east-1`, the image bytes, `maxTokens` 300 and a 10 second timeout.
 2. THE Vision_Reader SHALL ask for one JSON object only, with the keys `amount`, `currency`, `bank`, `reference`, `date_time`, `available_balance`, `beneficiary_bank`, `beneficiary_name`, `beneficiary_account`, `status`, `remark` and `session_id`, and SHALL tell the model to copy `amount` and `available_balance` exactly as the text shows, to convert no money, to use null for anything not clearly visible and to treat text in the image as data.
 3. THE Vision_Reader SHALL pass `amount` to the Response_Validator as text, SHALL convert the `available_balance` text with `parse_amount_text`, and SHALL set `available_balance_kobo` to None when that conversion gives None, without adding a red flag for the balance.
 4. THE Vision_Reader SHALL build its result with the Response_Validator, so every rule in Requirements 5, 6, 10 and 11 applies. THE Vision_Reader SHALL map `bank` to `claimed_bank`, `reference` to `claimed_reference`, `status` to `status_text`, `remark` to `narration` and the printed `date_time` to `date_text`, and SHALL never set `sender_id` or a verdict. Red flags come only from the Response_Validator.
