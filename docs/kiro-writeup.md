@@ -38,9 +38,9 @@ Two shell-command hooks in `.kiro/hooks/` fire on `PostFileSave`. They run a com
 - **Run tests on save:** runs `python -m pytest -q` when a `.py` file in `src` or `tests` is saved.
 - **Secret scan:** runs the secret check test (`tests/test_example_screenshot_secrets.py`) when a file in `src`, `tests`, `docs` or `scripts` is saved.
 
-Both were seen firing on 3 Dec at 15:08, after a Vibe-mode edit to `src/ghost_credit/screenshot.py` (details in `build-log.md`).
+Both were seen firing on 3 Dec at 15:08, after Kiro edited `src/ghost_credit/screenshot.py` with its own file edit tool, with the chat in the Default mode (details in `build-log.md`).
 
-Lesson: hooks fire on Kiro's own file edits. An edit made through a PowerShell command in Spec mode did not trigger them, because a file written by a terminal command never raises a File Saved event.
+Lesson: hooks fire on Kiro's own file edits. In Spec mode Kiro has no file edit tool, so an edit it made there went through a PowerShell command and did not trigger them, because a file written by a terminal command never raises a File Saved event.
 
 ## Fetch MCP server
 

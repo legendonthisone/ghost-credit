@@ -200,4 +200,4 @@ Credits used today
 Credits used today
 - See the Kiro meter.
 
-Hooks seen firing (3 Dec, 15:08): after a Vibe-mode edit to src/ghost_credit/screenshot.py, "Run tests on save" and "Secret scan" both ran by themselves (Kiro chat: "1 tool call, 2 hooks triggered"; Kiro Logs: ContextualHookInvoked x2). Earlier edits made through PowerShell in Spec mode did not trigger them, because a file written by a terminal command never raises a File Saved event.
+Hooks seen firing (3 Dec, 15:08): after Kiro edited src/ghost_credit/screenshot.py with its own file edit tool (chat set to the Default mode, not Spec), "Run tests on save" and "Secret scan" both ran by themselves (Kiro chat: "1 tool call, 2 hooks triggered"; Kiro Logs: ContextualHookInvoked x2). Earlier edits Kiro made in Spec mode went through a PowerShell command instead (Spec mode has no file edit tool) and did not trigger them, because a file written by a terminal command never raises a File Saved event.
