@@ -191,3 +191,7 @@ Next
 - 705 tests passing (up from 699).
 Credits used today
 - See the Kiro meter.
+## Day 7 later, session ID fix (Sun 29 Nov)
+- Fixed a regression from the fallback: when the session ID and the NXG reference are both 30 digits but differ, each ID is now judged alone against the printed time, and SESSION_ID_DATE_MISMATCH is raised only if both would flag. If only one flags, the rule is skipped. Other branches are unchanged, and digits are never invented or repaired.
+Credits used today
+- See the Kiro meter.

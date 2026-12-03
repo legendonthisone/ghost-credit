@@ -9,7 +9,11 @@ from datetime import datetime
 from hypothesis import given, settings, strategies as st
 
 from ghost_credit.pipeline import run_check
-from ghost_credit.session_id import choose_session_id, session_id_date_mismatch
+from ghost_credit.session_id import (
+    choose_session_id,
+    session_id_date_mismatch,
+    session_id_flag,
+)
 
 OLD_ID = "090267" + "251015093000" + "123456789012"  # dated 15 Oct 2025
 GOOD_ID = "090267" + "260616170305" + "123456789012"  # 16 Jun 2026 17:03:05
@@ -44,24 +48,40 @@ def test_c_other_references_change_nothing() -> None:
     assert choose_session_id(GOOD_ID, "ABC" + OLD_ID) == GOOD_ID
 
 
-def test_d_two_different_30_digit_ids_skip_the_rule() -> None:
-    other = "090267" + "260616170310" + "999999999999"
-    assert choose_session_id(OLD_ID, "NXG" + other) is None
+BAD_MONTH_1 = "090267" + "261399170305" + "123456789012"  # month 13
+BAD_MONTH_2 = "090267" + "261899170305" + "999999999999"  # month 18
+
+
+def test_d_two_different_ids_that_are_both_impossible_flag() -> None:
+    assert "SESSION_ID_DATE_MISMATCH" in _flags(BAD_MONTH_1, "NXG" + BAD_MONTH_2)
+
+
+def test_d2_two_different_ids_where_one_matches_do_not_flag() -> None:
+    other = "090267" + "260616170310" + "999999999999"  # 5 seconds from printed
     assert "SESSION_ID_DATE_MISMATCH" not in _flags(OLD_ID, "NXG" + other)
+    assert "SESSION_ID_DATE_MISMATCH" not in _flags(other, "NXG" + OLD_ID)
     assert choose_session_id(GOOD_ID, "NXG" + GOOD_ID) == GOOD_ID
 
 
 digits30 = st.from_regex(r"[0-9]{30}", fullmatch=True)
 
 
-@settings(max_examples=200)
-@given(session=digits30, ref=digits30)
-def test_disagreeing_30_digit_ids_never_flag(session, ref) -> None:
+moments = st.datetimes(min_value=datetime(2020, 1, 1), max_value=datetime(2090, 1, 1)).map(
+    lambda m: m.replace(microsecond=0)
+)
+stamps = st.one_of(
+    digits30,
+    moments.map(lambda m: "090267" + m.strftime("%y%m%d%H%M%S") + "123456789012"),
+)
+
+
+@settings(max_examples=300)
+@given(session=stamps, ref=stamps, printed=moments)
+def test_when_ids_differ_the_rule_flags_only_if_both_would_flag(session, ref, printed) -> None:
     if session == ref:
         return
-    chosen = choose_session_id(session, "NXG" + ref)
-    assert chosen is None
-    assert session_id_date_mismatch(chosen, datetime(2026, 6, 16, 17, 3, 9)) is False
+    expected = session_id_date_mismatch(session, printed) and session_id_date_mismatch(ref, printed)
+    assert session_id_flag(session, "NXG" + ref, printed) is expected
 
 
 @settings(max_examples=200)

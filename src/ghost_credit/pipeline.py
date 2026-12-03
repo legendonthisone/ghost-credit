@@ -39,7 +39,7 @@ from ghost_credit.paystack import (
     PaystackResult,
     verify,
 )
-from ghost_credit.session_id import choose_session_id, session_id_date_mismatch
+from ghost_credit.session_id import session_id_flag
 from ghost_credit.routing import (
     compile_pattern,
     decide_route,
@@ -481,8 +481,7 @@ def run_check(
             return _no_details_result(check_id)
         merged = merge_alerts(text_alert, image_alert, sender_id)
 
-        checked_id = choose_session_id(merged.session_id, merged.claimed_reference)
-        if session_id_date_mismatch(checked_id, merged.alert_time):
+        if session_id_flag(merged.session_id, merged.claimed_reference, merged.alert_time):
             merged = dataclasses.replace(
                 merged, red_flags=_merge_flags(merged.red_flags, ["SESSION_ID_DATE_MISMATCH"])
             )
