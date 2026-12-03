@@ -199,3 +199,5 @@ Credits used today
 - A blurry screenshot that the model misread ("N3,300,000" read as nonsense) got AMOUNT_FORMAT_ODD and no amount. On the screenshot path only, an amount that cannot be parsed now gives amount None and no red flag. SMS text still flags AMOUNT_FORMAT_ODD as before.
 Credits used today
 - See the Kiro meter.
+
+Hooks seen firing (3 Dec, 15:08): after a Vibe-mode edit to src/ghost_credit/screenshot.py, "Run tests on save" and "Secret scan" both ran by themselves (Kiro chat: "1 tool call, 2 hooks triggered"; Kiro Logs: ContextualHookInvoked x2). Earlier edits made through PowerShell in Spec mode did not trigger them, because a file written by a terminal command never raises a File Saved event.

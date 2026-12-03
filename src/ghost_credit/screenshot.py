@@ -33,6 +33,8 @@ _LOG = logging.getLogger("ghost_credit.screenshot")
 _LOG.setLevel(logging.INFO)  # so the one-line vision log shows in Lambda logs
 
 # Settings for the vision reader.
+# Nova Pro, not Nova Lite: Nova Lite misread printed dates and long digit strings
+# on real receipts during live WhatsApp tests on 3 Dec.
 VISION_MODEL_ID = "amazon.nova-pro-v1:0"
 VISION_REGION = "us-east-1"
 VISION_MAX_TOKENS = 300

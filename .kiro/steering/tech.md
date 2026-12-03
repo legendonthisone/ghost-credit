@@ -23,7 +23,7 @@ inclusion: always
 
 ## Cost rules (no wasting credits)
 - No paid API call, paid service or paid AI model without Ayobami's approval and a quoted cost.
-- AI calls use the cheapest model that does the job, and only to read screenshots or write explanations.
+- AI calls use the cheapest model that reads the document accurately, and only to read screenshots or write explanations.
 - Never call an AI model inside a loop or a test. Tests use recorded or fake responses.
 
 ## Code style
