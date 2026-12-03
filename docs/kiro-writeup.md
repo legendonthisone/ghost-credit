@@ -31,6 +31,17 @@ Four always-on steering documents in `.kiro/steering/`:
 
 Correctness properties from the designs are tested with Hypothesis. Examples: an amount written as text round-trips to the same kobo; a screenshot alone never gives ALIVE; a reference that is not Paystack-shaped never gives GHOST unless the used-payment ledger matched; a session ID that matches or is one hour behind never flags; a reply never mentions days or times unless a risk note is present.
 
+## Agent hooks
+
+Two shell-command hooks in `.kiro/hooks/` fire on `PostFileSave`. They run a command, not an AI prompt, so they cost no credits.
+
+- **Run tests on save:** runs `python -m pytest -q` when a `.py` file in `src` or `tests` is saved.
+- **Secret scan:** runs the secret check test (`tests/test_example_screenshot_secrets.py`) when a file in `src`, `tests`, `docs` or `scripts` is saved.
+
+Both were seen firing on 3 Dec at 15:08, after a Vibe-mode edit to `src/ghost_credit/screenshot.py` (details in `build-log.md`).
+
+Lesson: hooks fire on Kiro's own file edits. An edit made through a PowerShell command in Spec mode did not trigger them, because a file written by a terminal command never raises a File Saved event.
+
 ## Fetch MCP server
 
 The `fetch` MCP server (`.kiro/settings/mcp.json`) was used to read documentation before building:
