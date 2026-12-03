@@ -9,7 +9,7 @@ Implementation is in Python 3.10+, matching the design and `src/ghost_credit/par
 - [x] 1. Parser edits and dependencies
   - [x] 1.1 Edit `src/ghost_credit/parser.py`
     - Add `screenshot_phash: str | None = None` as the last field of `ParsedAlert` and update its docstring
-    - Append `"SCREENSHOT_EDIT_SIGNS"` as the sixth and last entry of `RED_FLAG_CODES`, keeping the first five in order
+    - Add `"SCREENSHOT_EDIT_SIGNS"` as the sixth entry of `RED_FLAG_CODES`, keeping the first five in order (later alert-parser codes follow it)
     - Make no other change to parser behaviour
     - _Requirements: 1.1, 1.2, 1.3_
 
@@ -20,7 +20,7 @@ Implementation is in Python 3.10+, matching the design and `src/ghost_credit/par
   - [x]* 1.3 Write property test and regression example for the parser edits
     - Create `tests/test_prop_sms_phash_none.py`
     - **Property 8: SMS parsing leaves the screenshot hash empty**
-    - Example test: `RED_FLAG_CODES[-1] == "SCREENSHOT_EDIT_SIGNS"` and the first five codes are unchanged
+    - Example test: `RED_FLAG_CODES[5] == "SCREENSHOT_EDIT_SIGNS"` and the first five codes are unchanged
     - Run the existing alert-parser tests unmodified to confirm they pass
     - **Validates: Requirements 1.1, 1.2, 1.3, 1.4**
 
@@ -153,12 +153,79 @@ Implementation is in Python 3.10+, matching the design and `src/ghost_credit/par
     - _Requirements: 9.8_
   - [x] 9.3 Property test: a screenshot alone is never better than UNVERIFIED
     - _Requirements: 9.9_
+
+- [ ] 10. Amount text and beneficiary fields in the validator
+  - [ ] 10.1 Extend `build_alert_from_response` in `screenshot.py`
+    - Add the keys `amount`, `remark`, `date_text`, `beneficiary_bank`, `beneficiary_name`, `beneficiary_account`, `status` and `session_id` to the allowlist
+    - Convert a non-null `amount` with `parse_amount_text` from `parser.py`. A kobo result sets `amount_kobo`. Any other outcome gives None and `AMOUNT_FORMAT_ODD`. Null or absent adds no flag. Keep the integer `amount_kobo` only when `amount` is absent
+    - Keep short strings of at most 100 characters for `beneficiary_bank`, `beneficiary_name`, `status` (as `status_text`) and `session_id`
+    - Keep only the last 4 digits of `beneficiary_account` as `beneficiary_account_last4`, and only when the last 4 characters (after removing spaces and hyphens) are digits. Never log or return the full value
+    - Use `remark` for `narration` when it is a string, cut to 200 characters
+    - _Requirements: 5.1, 5.7, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10_
+
+  - [ ] 10.2 Add `has_payment_details(alert)` to `screenshot.py`
+    - Return true when any of the ten Payment_Fields is not None, and ignore every other field
+    - _Requirements: 12.1, 12.2, 12.3, 12.4_
+
+  - [ ]* 10.3 Write property tests for amount text and account digits
+    - Create `tests/test_prop_screenshot_amount_text.py` and `tests/test_prop_screenshot_account_last4.py`
+    - **Property 9: Amount text converts through parse_amount_text or gives None with a flag**
+    - **Property 10: Only the last 4 digits of an account number appear**
+    - **Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.5, 10.8, 10.9, 10.10, 9.10, 9.11**
+
+- [ ] 11. Text red flags in the validator
+  - [ ] 11.1 Set red flags in `build_alert_from_response`
+    - Run `scan_text_flags` on `status_text`, `narration`, `date_text` and the amount text, and add the returned codes
+    - Add `DATE_ODD` when `alert_time` is present but not a valid ISO 8601 date-time
+    - Keep `SCREENSHOT_EDIT_SIGNS` only from `edit_signs is True`
+    - Return the flags without duplicates, in `RED_FLAG_CODES` order, and never set `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING` or `BENEFICIARY_NOT_MERCHANT`
+    - Never store `date_text` in the result
+    - _Requirements: 5.12, 6.1, 6.2, 6.3, 6.4, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 11.8_
+
+  - [ ]* 11.2 Write property tests for hostile text and the readers never raising
+    - Create `tests/test_prop_screenshot_hostile_text.py` and `tests/test_prop_screenshot_never_raises.py`
+    - **Property 11: Hostile text changes no flag outside the text rules and edit signs**
+    - **Property 12: The readers never raise**
+    - **Validates: Requirements 3.9, 5.12, 6.4, 11.1, 11.5, 11.6, 11.7, 11.8, 12.4, 9.12, 9.13**
+
+  - [ ]* 11.3 Write example tests from field values only
+    - Create `tests/test_example_screenshot_text_fields.py`
+    - `amount` values `N3,300,000.00`, `N3,300,000` and `NGN3,300,000` each give `amount_kobo` 330000000 and no `AMOUNT_FORMAT_ODD`
+    - `status` `Transfer Request Successful` gives `TRANSFER_REQUEST_WORDING`
+    - `has_payment_details` is true for each Payment_Field alone, and false for an Empty_Alert and for an alert with only `status_text` or `narration`
+    - _Requirements: 9.14, 12.1, 12.2, 12.3_
+
+- [ ] 12. Update the shape and edit-signs tests for the narrower flag rule
+  - [ ] 12.1 Update the existing tests
+    - Edit `tests/test_prop_screenshot_shape.py`, `tests/test_prop_screenshot_edit_signs.py`, `tests/test_prop_screenshot_passthrough.py` and `tests/test_example_screenshot_hostile.py` so they no longer expect `red_flags` to be only `[]` or `["SCREENSHOT_EDIT_SIGNS"]`
+    - Properties 1, 2 and 5 now follow the revised design text
+    - Update the `RED_FLAG_CODES` regression test to check that the first six entries are the original five followed by `SCREENSHOT_EDIT_SIGNS`
+    - _Requirements: 1.2, 6.3, 6.4, 9.5_
+
+- [ ] 13. Update the Vision_Reader
+  - [ ] 13.1 Update the system prompt and reply mapping in `screenshot.py`
+    - Ask for the twelve keys in Requirement 3.2, with copy-only wording for amounts and null for anything not clearly visible
+    - Pass `amount` as text, convert `available_balance` with `parse_amount_text`, map `bank`, `reference`, `status`, `remark` and `date_time` as the design states, and also pass `date_time` as `alert_time` when it is valid ISO 8601
+    - Remove `_naira_to_kobo` if nothing else uses it
+    - _Requirements: 3.2, 3.3, 3.4, 3.10, 10.11_
+
+  - [ ]* 13.2 Update the Vision_Reader tests
+    - Update the fake-client tests so a good reply includes the new keys, the full account number never appears in the result or in any log line, and a reply with a transfer-request status gives `TRANSFER_REQUEST_WORDING`
+    - Keep the property from task 9.3 passing: the result alone never beats UNVERIFIED through `run_check`
+    - _Requirements: 3.9, 9.8, 9.9, 10.10_
+
+- [ ] 14. Final checkpoint
+  - [ ] 14.1 Run the full `pytest` suite
+    - Run with `PATTERN_NETWORK=off` and confirm the alert-parser tests and every earlier screenshot-reader test pass
+    - Ensure all tests pass, ask the user if questions arise.
+    - _Requirements: 1.4, 9.1_
+
 ## Notes
 
 - Tasks marked with `*` are optional and can be skipped for a faster MVP
 - Each task references specific requirements for traceability
 - Property tests validate universal correctness properties; unit and example tests cover specific cases
-- The Vision_Reader (added 28 Nov, Requirement 3) is built and tested with a fake Bedrock client. Task 9 below covers it
+- The Vision_Reader (added 28 Nov, Requirement 3) is built and tested with a fake Bedrock client. Task 9 covers it. Tasks 10 to 14 add the amount text, beneficiary fields and text red flags
 - No test calls a model or the network
 
 ## Task Dependency Graph
@@ -172,7 +239,12 @@ Implementation is in Python 3.10+, matching the design and `src/ghost_credit/par
     { "id": 3, "tasks": ["3.2", "3.3", "4.1"] },
     { "id": 4, "tasks": ["4.2", "4.3", "4.4", "4.5", "4.6", "4.7", "5.1"] },
     { "id": 5, "tasks": ["5.2", "6.1"] },
-    { "id": 6, "tasks": ["6.2", "7.1", "7.2", "7.3", "8.1"] }
+    { "id": 6, "tasks": ["6.2", "7.1", "7.2", "7.3", "8.1"] },
+    { "id": 7, "tasks": ["10.1", "10.2"] },
+    { "id": 8, "tasks": ["10.3", "11.1"] },
+    { "id": 9, "tasks": ["11.2", "11.3", "12.1", "13.1"] },
+    { "id": 10, "tasks": ["13.2"] },
+    { "id": 11, "tasks": ["14.1"] }
   ]
 }
 ```

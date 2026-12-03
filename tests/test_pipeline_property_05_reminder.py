@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hypothesis import given, settings, strategies as st
 
-from ghost_credit.pipeline import run_check
+from ghost_credit.pipeline import NO_DETAILS_REPLY, run_check
 from ghost_credit.verdict import CHECK_REMINDER
 from pipeline_fakes import (
     FakePaystack,
@@ -47,5 +47,5 @@ def test_unconfirmed_replies_end_with_reminder(
         network=RecordingNetwork(),
         explainer=explainer(),
     )
-    if result.verdict.code != "CONFIRMED":
+    if result.verdict.code != "CONFIRMED" and result.reply != NO_DETAILS_REPLY:
         assert result.reply.endswith(CHECK_REMINDER)

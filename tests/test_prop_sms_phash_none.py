@@ -11,9 +11,12 @@ def test_red_flag_codes_order_and_new_last_entry():
         "DATE_ODD",
         "PRESSURE_LANGUAGE",
     )
-    assert RED_FLAG_CODES[-2] == "SCREENSHOT_EDIT_SIGNS"
-    assert RED_FLAG_CODES[-1] == "TRANSFER_REQUEST_WORDING"
-    assert len(RED_FLAG_CODES) == 7
+    assert RED_FLAG_CODES[5] == "SCREENSHOT_EDIT_SIGNS"
+    assert RED_FLAG_CODES[6] == "TRANSFER_REQUEST_WORDING"
+    assert RED_FLAG_CODES[-3] == "CONTAINS_LINK"
+    assert RED_FLAG_CODES[-2] == "BENEFICIARY_NOT_MERCHANT"
+    assert RED_FLAG_CODES[-1] == "SESSION_ID_DATE_MISMATCH"
+    assert len(RED_FLAG_CODES) == 10
 
 
 # Feature: screenshot-reader, Property 8: SMS parsing leaves the screenshot hash empty

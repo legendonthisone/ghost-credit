@@ -32,8 +32,16 @@ from ghost_credit.pattern_network import (
     safe_lookup,
     safe_report,
 )
-from ghost_credit.paystack import UNAVAILABLE, PaystackResult, verify
-from ghost_credit.screenshot import FakeScreenshotReader
+from ghost_credit.paystack import (
+    NOT_FOUND,
+    REASON_ALREADY_USED,
+    UNAVAILABLE,
+    PaystackResult,
+    verify,
+)
+from ghost_credit.session_id import session_id_date_mismatch
+from ghost_credit.routing import decide_route, parse_hints, parse_prefixes
+from ghost_credit.screenshot import FakeScreenshotReader, has_payment_details
 from ghost_credit.verdict import (
     CHECK_REMINDER,
     TemplateExplainer,
@@ -51,6 +59,11 @@ __all__ = [
 ]
 
 FALLBACK_REASON = "The check could not be completed."
+NO_DETAILS_REPLY = (
+    "I couldn't read payment details from that image. "
+    "Send a clearer screenshot or paste the alert SMS."
+)
+NO_DETAILS_REASON = "No payment details could be read from the image."
 UNAVAILABLE_REASON = "could not check Paystack"
 DEFAULT_CATEGORY = "other"
 # Lagos is a fixed +01:00 all year (no daylight saving).
@@ -78,6 +91,29 @@ class CheckResult:
 
 # The "could not check Paystack" answer, used when the Paystack step fails.
 _UNAVAILABLE = PaystackResult(UNAVAILABLE, False, None, None, None, UNAVAILABLE_REASON)
+
+
+def _no_details_result(check_id: str) -> CheckResult:
+    """Build the fixed answer for an image that shows no payment details.
+
+    Why: nothing readable means nothing to judge, so the owner is asked for a
+    clearer screenshot. No network call is made and nothing is reported.
+    """
+    verdict = Verdict(
+        code="UNVERIFIED",
+        paystack_checked=False,
+        decided_by="rules",
+        owner_outcome="unknown",
+        reasons=[NO_DETAILS_REASON],
+    )
+    return CheckResult(
+        check_id=check_id,
+        parsed=ParsedAlert(),
+        paystack_result=_UNAVAILABLE,
+        verdict=verdict,
+        reply=NO_DETAILS_REPLY,
+        risk_notes=[],
+    )
 
 
 def _log_failure(step: str, exc: BaseException) -> None:
@@ -335,6 +371,69 @@ def _report(network: object, verdict: Verdict, signals: Signals) -> None:
         _log_failure("report", exc)
 
 
+def _env_text(name: str, override: object) -> object:
+    """Return the argument if given, else the environment setting called ``name``."""
+    if override is not None:
+        return override
+    return os.environ.get(name)
+
+
+def _hints_text(merchant_hints: object) -> object:
+    """Return the hints text: the argument if given, else the environment setting."""
+    return _env_text("MERCHANT_ACCOUNT_HINTS", merchant_hints)
+
+
+def _ledger_says_used(used_references: object, reference: object) -> bool | None:
+    """Ask the ledger about a reference: True or False, or None if it cannot say."""
+    check = getattr(used_references, "is_used", None)
+    if check is None or not isinstance(reference, str) or not reference.strip():
+        return False
+    try:
+        answer = check(reference)
+    except Exception as exc:  # noqa: BLE001 - a ledger error must not stop the check
+        _log_failure("ledger", exc)
+        return None
+    return answer if isinstance(answer, bool) else None
+
+
+_ALREADY_USED = PaystackResult(
+    NOT_FOUND, True, None, None, None, REASON_ALREADY_USED
+)
+
+
+def _resolve_paystack(
+    route: object,
+    paystack_verify: Callable,
+    merged: ParsedAlert,
+    now: object,
+    used_references: object,
+) -> PaystackResult:
+    """Get the Paystack answer for this route, applying the reference rules.
+
+    The ledger can give "already used" on its own. A non-Paystack reference is
+    hidden from Paystack. A "not found" counts as GHOST only when the route
+    allows it; otherwise it becomes "no check" and the document is judged.
+    """
+    used = _ledger_says_used(used_references, merged.claimed_reference)
+    if used is True:
+        return _ALREADY_USED
+    if used is None:  # the ledger could not answer: never confirm or accuse
+        return _UNAVAILABLE
+    if not route.use_paystack:  # type: ignore[attr-defined]
+        return _UNAVAILABLE
+    seen = merged
+    if route.drop_reference:  # type: ignore[attr-defined]
+        seen = dataclasses.replace(merged, claimed_reference=None)
+    result = _check_paystack(paystack_verify, seen, now)
+    if (
+        result.status == NOT_FOUND
+        and result.reason != REASON_ALREADY_USED
+        and not route.ghost_allowed  # type: ignore[attr-defined]
+    ):
+        return _UNAVAILABLE
+    return result
+
+
 # --- Entry point ----------------------------------------------------------
 
 
@@ -350,6 +449,8 @@ def run_check(
     network: object = None,
     explainer: object = None,
     used_references: object = None,
+    merchant_hints: str | None = None,
+    ref_prefixes: str | None = None,
 ) -> CheckResult:
     """Run one whole check and return a CheckResult. It never raises.
 
@@ -371,9 +472,26 @@ def run_check(
         image_alert = _read_image(reader, image_bytes)
         if text_alert is None and image_alert is None:
             return _safe_fallback(check_id, ParsedAlert())
+        if text_alert is None and not has_payment_details(image_alert):
+            return _no_details_result(check_id)
         merged = merge_alerts(text_alert, image_alert, sender_id)
 
-        paystack_result = _check_paystack(paystack_verify, merged, now)
+        if session_id_date_mismatch(merged.session_id, merged.alert_time):
+            merged = dataclasses.replace(
+                merged, red_flags=_merge_flags(merged.red_flags, ["SESSION_ID_DATE_MISMATCH"])
+            )
+        route = decide_route(
+            merged,
+            parse_hints(_hints_text(merchant_hints)),
+            parse_prefixes(_env_text("PAYSTACK_REF_PREFIXES", ref_prefixes)),
+        )
+        if route.extra_flags:
+            merged = dataclasses.replace(
+                merged, red_flags=_merge_flags(merged.red_flags, list(route.extra_flags))
+            )
+        paystack_result = _resolve_paystack(
+            route, paystack_verify, merged, now, used_references
+        )
         signals = _build_signals(
             check_id, merged, text, image_bytes, merchant_category, now
         )

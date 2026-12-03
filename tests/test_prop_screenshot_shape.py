@@ -21,9 +21,11 @@ json_values = st.recursive(
 _KEYS = [
     "amount_kobo", "currency", "claimed_bank", "account_masked", "narration",
     "alert_time", "available_balance_kobo", "claimed_reference", "edit_signs",
+    "amount", "status", "remark", "session_id", "beneficiary_bank",
+    "beneficiary_name", "beneficiary_account", "available_balance",
 ]
 # Objects that use the real keys, so the checks on each field are reached.
-keyed_objects = st.dictionaries(st.sampled_from(_KEYS), json_values, max_size=9)
+keyed_objects = st.dictionaries(st.sampled_from(_KEYS), json_values, max_size=17)
 
 
 # Feature: screenshot-reader, Property 1: Validated output shape
@@ -44,5 +46,13 @@ def test_prop_validated_shape(value: object) -> None:
         isinstance(alert.alert_time, datetime) and alert.alert_time.tzinfo is None
     )
     assert alert.sender_id is None
-    assert alert.red_flags in ([], ["SCREENSHOT_EDIT_SIGNS"])
+    allowed = {
+        "AMOUNT_FORMAT_ODD", "DATE_ODD", "PRESSURE_LANGUAGE",
+        "SCREENSHOT_EDIT_SIGNS", "TRANSFER_REQUEST_WORDING", "CONTAINS_LINK",
+    }
+    assert set(alert.red_flags) <= allowed
+    for text in (alert.beneficiary_bank, alert.beneficiary_name, alert.status_text, alert.session_id):
+        assert text is None or (type(text) is str and len(text) <= 100)
+    last4 = alert.beneficiary_account_last4
+    assert last4 is None or (len(last4) == 4 and last4.isdigit())
     assert alert.screenshot_phash == "phash:0123456789abcdef"

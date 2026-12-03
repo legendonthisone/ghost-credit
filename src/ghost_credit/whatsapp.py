@@ -441,15 +441,12 @@ def _send_reply(sender: str, reply: str, send: SendFunction) -> None:
 
 
 def _resolve_explainer(explainer: object) -> object:
-    """Return the injected explainer, else get_explainer(), else the template one."""
-    if explainer is not None:
-        return explainer
-    try:
-        from ghost_credit.ai_explainer import get_explainer
+    """Return the injected explainer, else the template one.
 
-        return get_explainer()
-    except Exception:  # noqa: BLE001 - a missing or broken module means the free default
-        return TemplateExplainer()
+    Why: verdict replies are fixed text and never use an AI. The AI explainer
+    module stays in the code but is not called from the reply path.
+    """
+    return explainer if explainer is not None else TemplateExplainer()
 
 
 def _check_text(text: str, deps: dict, image_bytes: bytes | None = None) -> object:

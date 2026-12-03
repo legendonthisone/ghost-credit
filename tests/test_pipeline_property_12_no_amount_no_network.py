@@ -31,7 +31,7 @@ def _lookup_seen_by_engine(calls: list) -> object:
 def test_no_amount_means_empty_lookup_and_no_traffic(flags, text, now, paystack) -> None:
     """**Validates: Requirements 4.8, 4.9**"""
     network = RecordingNetwork()
-    reader = RecordingReader(ParsedAlert(red_flags=list(flags)))
+    reader = RecordingReader(ParsedAlert(claimed_bank="GTBank", red_flags=list(flags)))
     with mock.patch.object(
         pipeline, "decide_with_notes", wraps=pipeline.decide_with_notes
     ) as engine:

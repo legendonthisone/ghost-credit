@@ -2,7 +2,7 @@
 
 ## Introduction
 
-The Verdict_Engine turns a parsed credit alert, a Paystack result and a pattern-network lookup into one verdict, then builds the reply the shop owner reads. The verdict comes from fixed rules, in the order written in `.kiro/steering/payments-nigeria.md` ("How the verdict is chosen"). A network match can only make an UNVERIFIED verdict stricter (SUSPICIOUS), as in safety rule 1 of `docs/pattern-network-contract.md`. A separate Explainer writes the wording of the reply and can never change the verdict.
+The Verdict_Engine turns a parsed credit alert, a Paystack result and a pattern-network lookup into one verdict, then builds the reply the shop owner reads. The verdict comes from fixed rules, in the order written in `.kiro/steering/payments-nigeria.md` ("How the verdict is chosen"). A network match can only make an UNVERIFIED verdict stricter (SUSPICIOUS), as in safety rule 1 of `docs/pattern-network-contract.md`. The reply the owner reads is built from fixed text only. It holds no AI free text and can never change the verdict.
 
 The `decide` function lives in `src/ghost_credit/verdict.py`. It is pure: no network, file, clock or AI calls.
 
@@ -13,7 +13,7 @@ Inputs and outputs come from other specs and modules:
 
 Output shape. `decide(parsed, paystack_result, lookup_result)` keeps its signature and returns a `Verdict` exactly as in the contract. `risk_notes(parsed, *, alert_text, large_amount_kobo)` returns a list of plain-English caution strings. `decide_with_notes(...)` returns a small frozen `Decision` that holds the `Verdict` and the `risk_notes`. Risk notes live only on `Decision`. They never change the verdict code or the red flags.
 
-Out of scope: calling Paystack, calling the pattern network, parsing alerts, screenshots, sending messages to the owner, and any AI model. No AI model is named and no AI call is made, because the cost must be approved first. The Explainer is an interface with a fixed-template implementation (TemplateExplainer) and a FakeExplainer for tests.
+Out of scope: calling Paystack, calling the pattern network, parsing alerts, screenshots, sending messages to the owner, and any AI model. No AI model is named and no AI call is made, because the cost must be approved first. The Explainer interface, TemplateExplainer, FakeExplainer and the `ai_explainer` module stay in the code but are out of the reply path. `build_reply` keeps its `explainer` parameter for compatibility and ignores it.
 
 ## Glossary
 
@@ -26,7 +26,7 @@ Out of scope: calling Paystack, calling the pattern network, parsing alerts, scr
 - **Verdict_Code**: One of the four strings `CONFIRMED`, `NOT_FOUND`, `SUSPICIOUS`, `UNVERIFIED`.
 - **Owner_Label**: The word shown to the owner for a Verdict_Code: `ALIVE` for CONFIRMED, `GHOST` for NOT_FOUND, `SUSPICIOUS` for SUSPICIOUS and `UNVERIFIED` for UNVERIFIED.
 - **ParsedAlert**: The dataclass from `alert-parser`. Its `red_flags` field is a list of Red_Flag_Code strings. It has no field for the raw alert text.
-- **Red_Flag_Code**: A string in `red_flags`. The known codes are the entries of `RED_FLAG_CODES` in `src/ghost_credit/parser.py`: SENDER_ID_MISMATCH, BALANCE_LINE_MISSING, AMOUNT_FORMAT_ODD, DATE_ODD, PRESSURE_LANGUAGE, SCREENSHOT_EDIT_SIGNS and, as the last entry, TRANSFER_REQUEST_WORDING (added by `alert-parser`).
+- **Red_Flag_Code**: A string in `red_flags`. The known codes are the entries of `RED_FLAG_CODES` in `src/ghost_credit/parser.py`: SENDER_ID_MISMATCH, BALANCE_LINE_MISSING, AMOUNT_FORMAT_ODD, DATE_ODD, PRESSURE_LANGUAGE, SCREENSHOT_EDIT_SIGNS and, as the last entry, TRANSFER_REQUEST_WORDING (added by `alert-parser`). The Verdict_Engine also knows CONTAINS_LINK and BENEFICIARY_NOT_MERCHANT, which `alert-parser` is to add to `RED_FLAG_CODES`.
 - **PaystackResult**: The existing dataclass `ghost_credit.paystack.PaystackResult` with fields `status` (`CONFIRMED`, `NOT_FOUND` or `UNAVAILABLE`), `checked`, `matched_reference`, `amount_kobo`, `paid_at` and `reason`.
 - **Paystack_Confirmed**: A PaystackResult whose `status` equals `CONFIRMED`.
 - **Paystack_No_Match**: A PaystackResult whose `status` equals `NOT_FOUND` and whose `checked` is True.
@@ -37,11 +37,29 @@ Out of scope: calling Paystack, calling the pattern network, parsing alerts, scr
 - **Alert_Text**: The optional keyword argument `alert_text` (a string or None) that carries the text of the alert, because ParsedAlert has no raw text field.
 - **Large_Amount_Threshold**: The keyword argument `large_amount_kobo`, an integer number of kobo. The default is 50000000 (NGN 500,000).
 - **Lagos_Time**: Time at offset +01:00. A naive `alert_time` is Lagos_Time. An aware `alert_time` is converted to +01:00.
-- **Explainer**: An interface with one method, `explain(verdict, parsed, risk_notes)`, that returns the explanation text of the reply as a string.
-- **TemplateExplainer**: The Explainer that builds the reply from fixed templates, with no AI call and no network call.
+- **Explainer**: An interface with one method, `explain(verdict, parsed, risk_notes)`, that returns text as a string. It stays in the code but is not used to build a reply.
+- **TemplateExplainer**: The Explainer that builds text from fixed templates, with no AI call and no network call. It stays in the code and is not used to build a reply.
 - **FakeExplainer**: A test implementation of Explainer that returns a fixed, deterministic string and makes no external call.
-- **Reply_Builder**: The function `build_reply(verdict, parsed, explainer, risk_notes=None)` that returns the final reply string for the owner.
+- **Reply_Builder**: The function `build_reply(verdict, parsed, explainer, risk_notes=None)` that returns the final reply string for the owner. The `explainer` parameter is kept for compatibility and is ignored.
 - **Check_Reminder**: The exact sentence `Check your own bank app before releasing goods.`
+- **Confirmed_Reply**: The exact sentence `Paystack confirms the money is in. You can release the goods.`
+- **Reply_Headline**: The fixed first line of a reply for a Verdict_Code other than `CONFIRMED`, as set in Requirement 6.
+- **Flags_Heading**: The exact line `Red flags found:`
+- **Flag_Line**: A line that starts with `- ` followed by the plain-English sentence for one Red_Flag_Code, taken from this table:
+  - SENDER_ID_MISMATCH: `The message came from a phone number, not from a bank.`
+  - BALANCE_LINE_MISSING: `The alert has no available balance line, which banks normally include.`
+  - AMOUNT_FORMAT_ODD: `The amount is written in a strange way.`
+  - DATE_ODD: `The date on the alert looks wrong.`
+  - PRESSURE_LANGUAGE: `The message pushes you to release goods before you can check.`
+  - SCREENSHOT_EDIT_SIGNS: `The screenshot shows signs it may have been edited.`
+  - TRANSFER_REQUEST_WORDING: `The message says a transfer was requested, not received.`
+  - CONTAINS_LINK: `The message has a link in it.`
+  - BENEFICIARY_NOT_MERCHANT: `The payment was made to an account that is not yours.`
+  - any other entry, including a non-string: `Something else about this alert looks wrong.`
+- **No_Flags_Line**: The exact line `No red flags found in the document.`
+- **Weekend_Note**: The Risk_Note `Sent late on a Friday or at the weekend, a common time for fake alerts.`
+- **Link_Note**: The Risk_Note `Do not click any link in this message.`
+- **Day_Time_Word**: Any of the whole words monday, tuesday, wednesday, thursday, friday, saturday, sunday, weekend, time, hour, minutes, o'clock, am, pm, night, morning, today and tonight, matched ignoring letter case.
 
 ## Requirements
 
@@ -81,13 +99,14 @@ Out of scope: calling Paystack, calling the pattern network, parsing alerts, scr
 3. THE Decide_Function SHALL set `paystack_checked` to True when the Paystack input is Paystack_Confirmed or Paystack_No_Match, and to False otherwise.
 4. THE Decide_Function SHALL set `reasons` to a non-empty list of strings written in plain English, each string of 1 to 120 characters.
 5. IF a reason is longer than 120 characters, THEN THE Decide_Function SHALL cut the reason to its first 120 characters, so that the limit holds for every reason whatever its source.
-6. WHEN the Verdict code is `SUSPICIOUS` because of red flags, THE Decide_Function SHALL include one reason for each entry of `red_flags`, written in everyday words and naming no Red_Flag_Code.
+6. WHEN the Verdict code is `SUSPICIOUS` because of red flags, THE Decide_Function SHALL include one reason for each entry of `red_flags`, written in everyday words, naming no Red_Flag_Code, using the sentence of the Flag_Line table without its `- ` prefix.
 7. WHEN the Verdict code is `SUSPICIOUS` because of a Network_Match, THE Decide_Function SHALL include one reason stating that the pattern network has seen a similar alert.
 8. WHEN the Verdict code is `CONFIRMED`, THE Decide_Function SHALL include one reason stating that Paystack found a matching payment.
 9. WHEN the Verdict code is `NOT_FOUND`, THE Decide_Function SHALL include one reason stating that Paystack found no matching payment.
 10. WHEN the Verdict code is `UNVERIFIED`, THE Decide_Function SHALL include one reason stating that no Paystack check was possible and no red flags were found.
 11. THE Decide_Function SHALL leave every Risk_Note out of `reasons`.
 12. WHEN the Paystack input is Paystack_No_Match and its `reason` equals the constant `REASON_ALREADY_USED` of `src/ghost_credit/paystack.py` (`"This payment was already used for an earlier check"`), THE Decide_Function SHALL return a Verdict with code `NOT_FOUND` whose `reasons` holds that exact sentence in place of the reason in criterion 9, and SHALL keep `paystack_checked` True.
+13. THE Decide_Function SHALL write no Day_Time_Word in any reason.
 
 ### Requirement 4: Keep the decision pure and total
 
@@ -120,41 +139,46 @@ Out of scope: calling Paystack, calling the pattern network, parsing alerts, scr
 8. THE Risk_Notes_Function SHALL take the Large_Amount_Threshold as the keyword argument `large_amount_kobo`, as an integer number of kobo with the default 50000000, and SHALL use no floating-point value for money.
 9. IF `large_amount_kobo` is not an integer, or is a boolean, THEN THE Risk_Notes_Function SHALL use the default 50000000.
 10. IF the `alert_time` is None, THEN THE Risk_Notes_Function SHALL add no note under criterion 3, and IF the `amount_kobo` is None or not an integer, THEN THE Risk_Notes_Function SHALL add no note under criterion 4.
-11. THE Risk_Notes_Function SHALL return each note at most once, in the order of criteria 3, 4 and 5, and SHALL return an empty list when no note applies.
+11. THE Risk_Notes_Function SHALL return each note at most once, in the order of criteria 3, 4, 5 and 14, and SHALL return an empty list when no note applies.
 12. IF an unexpected error occurs inside the Risk_Notes_Function, THEN THE Risk_Notes_Function SHALL return an empty list.
 13. THE Risk_Notes_Function SHALL leave its ParsedAlert argument unchanged.
+14. WHEN the `red_flags` of the ParsedAlert include CONTAINS_LINK, THE Risk_Notes_Function SHALL include the Link_Note after every other Risk_Note it returns.
 
-### Requirement 6: Build the reply through an Explainer
+### Requirement 6: Build the reply from fixed text
 
-**User Story:** As a shop owner, I want a clear, short reply written for me, so that I know what to do next.
-
-#### Acceptance Criteria
-
-1. THE Verdict_Engine SHALL define Explainer as an interface with the method `explain(verdict, parsed, risk_notes)` that returns a string.
-2. THE TemplateExplainer SHALL build its reply from fixed templates, with no AI call and no network call.
-3. THE TemplateExplainer SHALL start the reply with the Owner_Label of the Verdict code, followed by a short instruction to release (CONFIRMED), hold (NOT_FOUND and SUSPICIOUS) or check first (UNVERIFIED).
-4. THE TemplateExplainer SHALL write at most three short sentences before the list of reasons.
-5. THE TemplateExplainer SHALL list at most the first 3 `reasons` of the Verdict, then each Risk_Note, then, where Requirement 7 applies, the Check_Reminder as the last line.
-6. THE TemplateExplainer SHALL use plain English and name no Red_Flag_Code or other code name.
-7. THE Verdict_Engine SHALL provide FakeExplainer, which returns the same string for equal arguments and makes no external call.
-8. THE Verdict_Engine SHALL contain no AI model name, no AI client and no AI call.
-9. WHEN Reply_Builder is called, THE Reply_Builder SHALL pass the Verdict, the ParsedAlert and the risk notes to the Explainer and return a reply built from the returned text.
-10. THE Reply_Builder SHALL leave the Verdict code unchanged, and THE Explainer SHALL receive no means to change the Verdict code.
-11. IF the Explainer raises an error or returns a value that is not a non-empty string, THEN THE Reply_Builder SHALL build the reply from the Verdict `reasons` joined with a single space, followed by each Risk_Note.
-12. WHEN the Verdict code is `NOT_FOUND` and the Verdict `reasons` include the sentence `REASON_ALREADY_USED` (`"This payment was already used for an earlier check"`), THE TemplateExplainer SHALL write the first line of the reply as exactly `GHOST. Hold the goods. This payment was already used.` in place of the NOT_FOUND headline that says "no matching payment", SHALL leave the headlines of all other cases unchanged, and THE Reply_Builder SHALL still end the reply with the Check_Reminder under Requirement 7, with every reason at most 120 characters under Requirement 3.
-
-### Requirement 7: Enforce the check reminder in every reply
-
-**User Story:** As a shop owner, I want every unconfirmed reply to tell me to check my own bank app, so that I never release goods on a fake alert.
+**User Story:** As a shop owner, I want a short reply made of fixed, predictable text, so that I know what to do next and no free-written text can mislead me.
 
 #### Acceptance Criteria
 
-1. THE Reply_Builder SHALL enforce the Check_Reminder for any Explainer, including TemplateExplainer, FakeExplainer and a future AI Explainer, and no Explainer carries a duty for it.
-2. WHEN the Verdict code is `NOT_FOUND`, `SUSPICIOUS` or `UNVERIFIED`, THE Reply_Builder SHALL return a reply that ends with the Check_Reminder exactly as written in the Glossary, with no characters after it.
-3. WHEN the text from the Explainer already ends with the Check_Reminder, THE Reply_Builder SHALL return a reply with the Check_Reminder appearing once.
-4. WHEN the Verdict code is `CONFIRMED`, THE Reply_Builder SHALL return the Explainer text without adding the Check_Reminder.
-5. THE Reply_Builder SHALL place the Risk_Notes after the reasons and before the Check_Reminder, and SHALL never place a Risk_Note in `reasons`.
-6. FOR ALL Explainer texts and all four Verdict codes, passing a reply returned by Reply_Builder through an Explainer that returns that same reply SHALL produce an identical reply (idempotence property).
+1. THE Reply_Builder SHALL build every reply only from fixed text, the Verdict code, the `red_flags` of the ParsedAlert and the Risk_Notes, with no AI free text.
+2. THE Reply_Builder SHALL accept the `explainer` argument and ignore it, and SHALL call no method of it.
+3. WHEN the Verdict code is `CONFIRMED`, THE Reply_Builder SHALL return exactly the Confirmed_Reply, with no flags section, no Risk_Note and no Check_Reminder.
+4. WHEN the Verdict code is `NOT_FOUND`, `SUSPICIOUS` or `UNVERIFIED`, THE Reply_Builder SHALL build the reply from these parts in this order: (a) the Reply_Headline; (b) a blank line, then the flags section of criterion 6 or 7; (c) a blank line, then the Risk_Notes of criterion 8, when there are any; (d) a blank line, then the Check_Reminder as the last line.
+5. THE Reply_Builder SHALL use these Reply_Headline lines: `GHOST. Hold the goods. Paystack has no matching payment for this alert.` for `NOT_FOUND`, `SUSPICIOUS. Hold the goods. This alert has warning signs.` for `SUSPICIOUS`, and `UNVERIFIED. Check first before you release anything. Nothing here proves this alert either way.` for `UNVERIFIED`.
+6. WHEN the ParsedAlert `red_flags` list holds one or more entries, THE Reply_Builder SHALL write the Flags_Heading, then one Flag_Line for each entry in list order.
+7. WHEN the ParsedAlert `red_flags` list is empty, THE Reply_Builder SHALL write the No_Flags_Line as the only line of the flags section, with no Flags_Heading.
+8. THE Reply_Builder SHALL write each Risk_Note on its own line, in the order given, and SHALL leave out the blank line and the section when there is no Risk_Note.
+9. WHEN the `red_flags` of the ParsedAlert include CONTAINS_LINK and the Link_Note is not among the Risk_Notes given, THE Reply_Builder SHALL add the Link_Note after the last Risk_Note.
+10. WHEN the Verdict code is `NOT_FOUND` and the Verdict `reasons` include the sentence `REASON_ALREADY_USED` (`"This payment was already used for an earlier check"`), THE Reply_Builder SHALL write the Reply_Headline as exactly `GHOST. Hold the goods. This payment was already used.` and SHALL leave the headlines of all other cases unchanged.
+11. THE Reply_Builder SHALL use plain English, name no Red_Flag_Code or other code name, and name or accuse no customer.
+12. THE Reply_Builder SHALL leave the Verdict unchanged and SHALL return a string for every input, including None for any argument.
+13. IF the Verdict code is not one of the four Verdict_Code values or cannot be read, THEN THE Reply_Builder SHALL build the reply as for `UNVERIFIED`.
+14. IF the `red_flags` value is not a list, THEN THE Reply_Builder SHALL treat `red_flags` as empty, and IF a Risk_Note is not a string, THEN THE Reply_Builder SHALL leave that Risk_Note out.
+15. THE Verdict_Engine SHALL keep the Explainer interface, TemplateExplainer, FakeExplainer and the `ai_explainer` module in the code, unchanged in behaviour, and THE Reply_Builder SHALL call none of them.
+16. THE Verdict_Engine SHALL contain no AI model name, no AI client and no AI call.
+
+### Requirement 7: Keep the confirmed sentence and the check reminder exact
+
+**User Story:** As a shop owner, I want a confirmed reply only when Paystack confirms, and the bank-app reminder on every other reply, so that I never release goods on a fake alert.
+
+#### Acceptance Criteria
+
+1. WHEN the Verdict code is `NOT_FOUND`, `SUSPICIOUS` or `UNVERIFIED`, THE Reply_Builder SHALL return a reply that ends with the Check_Reminder exactly as written in the Glossary, with no characters after it, and with the Check_Reminder appearing once.
+2. WHEN the Verdict code is `NOT_FOUND`, `SUSPICIOUS` or `UNVERIFIED`, THE Reply_Builder SHALL return a reply that holds either the Flags_Heading or the No_Flags_Line.
+3. THE Reply_Builder SHALL return the Confirmed_Reply only when the Verdict code is `CONFIRMED`.
+4. IF the ParsedAlert carries a `screenshot_phash` and the Paystack input is not Paystack_Confirmed, THEN THE Decide_Function SHALL return a Verdict whose code is not `CONFIRMED`, and THE Reply_Builder SHALL return a reply that is not the Confirmed_Reply and does not start with `ALIVE`.
+5. THE Reply_Builder SHALL place the Risk_Notes after the flags section and before the Check_Reminder, and SHALL never place a Risk_Note in `reasons`.
+6. WHEN called twice with equal arguments, THE Reply_Builder SHALL return equal replies.
 
 ### Requirement 8: Test the engine with properties and examples
 
@@ -171,9 +195,15 @@ Out of scope: calling Paystack, calling the pattern network, parsing alerts, scr
 7. THE Verdict_Engine test suite SHALL include one example test for each of rules 1 to 4, and one example test for a Network_Match turning UNVERIFIED into SUSPICIOUS.
 8. THE Verdict_Engine test suite SHALL include example tests for the Paystack mapping: `NOT_FOUND` with `checked` False, `UNAVAILABLE`, None and an unreadable value each give No_Paystack_Check.
 9. THE Verdict_Engine test suite SHALL include example tests for each Risk_Note, covering Friday at 13:59 (no note), Friday at 14:00 (note), Saturday, Sunday, an aware `alert_time` in another offset, an amount one kobo below and exactly at the threshold, and an `alert_text` with curly quotes and mixed letter case.
-10. THE Verdict_Engine test suite SHALL include a Hypothesis property test that every reply for a verdict other than `CONFIRMED` ends with the Check_Reminder, using TemplateExplainer, FakeExplainer and an Explainer that returns arbitrary text.
-11. THE Verdict_Engine test suite SHALL include example tests that TemplateExplainer shows the Owner_Label first, at most 3 reasons, the Risk_Notes after the reasons and before the Check_Reminder, and makes no network or AI call.
+10. THE Verdict_Engine test suite SHALL include a Hypothesis property test that every reply for a verdict other than `CONFIRMED` ends with the Check_Reminder, whatever `explainer` value is passed.
+11. THE Verdict_Engine test suite SHALL include example tests that a reply for each of the three non-confirmed codes shows the Reply_Headline, the flags section, the Risk_Notes and the Check_Reminder in that order, that the Confirmed_Reply is exact, and that the Link_Note follows the other Risk_Notes.
 12. THE Verdict_Engine test suite SHALL use synthetic data only, with no secrets and no real personal data, and SHALL pass with PATTERN_NETWORK set to `off`.
+13. THE Verdict_Engine test suite SHALL include a Hypothesis property test (P-new-1) that a reply contains no Day_Time_Word unless the Weekend_Note is among its Risk_Notes.
+14. THE Verdict_Engine test suite SHALL include a Hypothesis property test (P-new-2) that a reply built from a ParsedAlert carrying a `screenshot_phash`, with a Paystack input that is not Paystack_Confirmed, is not the Confirmed_Reply and does not start with `ALIVE`.
+15. THE Verdict_Engine test suite SHALL include a Hypothesis property test (P-new-3) that the reply for a `CONFIRMED` Verdict equals the Confirmed_Reply.
+16. THE Verdict_Engine test suite SHALL include a Hypothesis property test (P-new-4) that every reply for a verdict other than `CONFIRMED` ends with the Check_Reminder and holds either the Flags_Heading or the No_Flags_Line.
+17. THE Verdict_Engine test suite SHALL include a Hypothesis property test (P-new-5) that two calls to Reply_Builder with equal arguments return equal replies.
+18. THE Verdict_Engine test suite SHALL include example tests for the Flag_Line of CONTAINS_LINK, BENEFICIARY_NOT_MERCHANT and DATE_ODD, and for the Link_Note.
 
 ### Requirement 9: Follow the project conventions
 
@@ -185,3 +215,15 @@ Out of scope: calling Paystack, calling the pattern network, parsing alerts, scr
 2. THE Verdict_Engine SHALL hold no secret, token or key in source, tests or logs.
 3. WHERE a money amount appears in a reason or reply, THE Verdict_Engine SHALL write it as an integer in kobo.
 4. THE Verdict_Engine SHALL import `Verdict` and `LookupResult` from `src/ghost_credit/pattern_network.py`, `ParsedAlert` from `src/ghost_credit/parser.py` and `PaystackResult` from `src/ghost_credit/paystack.py`, without redefining them.
+
+### Requirement 10: Keep day and time words out of the reply
+
+**User Story:** As a shop owner, I want replies that never mention a day or time unless a timing caution applies, so that a reply never sounds like a judgement about when the money arrived.
+
+#### Acceptance Criteria
+
+1. THE Reply_Builder SHALL write no Day_Time_Word in any Reply_Headline, Flag_Line, No_Flags_Line, Flags_Heading, Check_Reminder or Confirmed_Reply.
+2. THE Reply_Builder SHALL write the Flag_Line of DATE_ODD as exactly `- The date on the alert looks wrong.`
+3. THE Decide_Function SHALL write no Day_Time_Word in any Paystack reason or other reason.
+4. WHERE the Risk_Notes come from the Risk_Notes_Function, THE Reply_Builder SHALL let only the Weekend_Note hold a Day_Time_Word, and only when the Weekend_Note is present in the reply.
+5. WHEN the Weekend_Note is not among the Risk_Notes of a reply, THE Reply_Builder SHALL return a reply that holds no Day_Time_Word.

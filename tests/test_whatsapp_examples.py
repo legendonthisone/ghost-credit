@@ -173,12 +173,12 @@ def _explainer_used(monkeypatch, module) -> object:
     return check.kwargs[0]["explainer"]
 
 
-def test_get_explainer_is_used_with_no_arguments(monkeypatch) -> None:
+def test_ai_explainer_is_never_called_for_verdict_replies(monkeypatch) -> None:
     sentinel, calls = object(), []
     module = types.ModuleType("ghost_credit.ai_explainer")
     module.get_explainer = lambda *a, **k: (calls.append((a, k)), sentinel)[1]
-    assert _explainer_used(monkeypatch, module) is sentinel
-    assert calls == [((), {})]
+    assert isinstance(_explainer_used(monkeypatch, module), TemplateExplainer)
+    assert calls == []
 
 
 def test_missing_explainer_module_falls_back_to_template(monkeypatch) -> None:

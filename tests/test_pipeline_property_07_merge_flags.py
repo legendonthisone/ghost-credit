@@ -31,6 +31,6 @@ def test_flags_are_ordered_union(first, second) -> None:
 
 
 def test_flag_order_uses_the_parser_codes() -> None:
-    """FLAG_ORDER is the parser's tuple, which now holds TRANSFER_REQUEST_WORDING last."""
+    """FLAG_ORDER is the parser's tuple, which now ends with SESSION_ID_DATE_MISMATCH."""
     assert tuple(FLAG_ORDER) == tuple(RED_FLAG_CODES)
-    assert FLAG_ORDER[-1] == "TRANSFER_REQUEST_WORDING"
+    assert FLAG_ORDER[-1] == "SESSION_ID_DATE_MISMATCH"

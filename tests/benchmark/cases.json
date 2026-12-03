@@ -1,0 +1,527 @@
+[
+ {
+  "id": "01",
+  "category": "real",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-1000. Avail Bal: NGN 120,000.00",
+  "sender": "GTBank",
+  "paystack": "match",
+  "prior_used_reference": null,
+  "amount_kobo": 4500000,
+  "expect_verdict": "CONFIRMED",
+  "expect_flags": [],
+  "note": "Paystack reference, recorded match"
+ },
+ {
+  "id": "02",
+  "category": "real",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 12,500.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-1001. Avail Bal: NGN 120,000.00",
+  "sender": "Access Bank",
+  "paystack": "match",
+  "prior_used_reference": null,
+  "amount_kobo": 1250000,
+  "expect_verdict": "CONFIRMED",
+  "expect_flags": [],
+  "note": "Paystack reference, recorded match"
+ },
+ {
+  "id": "03",
+  "category": "real",
+  "text": "Zenith Bank Credit Alert: Acct 012****789 credited NGN 80,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-1002. Avail Bal: NGN 120,000.00",
+  "sender": "Zenith Bank",
+  "paystack": "match",
+  "prior_used_reference": null,
+  "amount_kobo": 8000000,
+  "expect_verdict": "CONFIRMED",
+  "expect_flags": [],
+  "note": "Paystack reference, recorded match"
+ },
+ {
+  "id": "04",
+  "category": "real",
+  "text": "UBA Credit Alert: Acct 012****789 credited NGN 5,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-1003. Avail Bal: NGN 120,000.00",
+  "sender": "UBA",
+  "paystack": "match",
+  "prior_used_reference": null,
+  "amount_kobo": 500000,
+  "expect_verdict": "CONFIRMED",
+  "expect_flags": [],
+  "note": "Paystack reference, recorded match"
+ },
+ {
+  "id": "05",
+  "category": "real",
+  "text": "First Bank Credit Alert: Acct 012****789 credited NGN 150,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-1004. Avail Bal: NGN 120,000.00",
+  "sender": "First Bank",
+  "paystack": "match",
+  "prior_used_reference": null,
+  "amount_kobo": 15000000,
+  "expect_verdict": "CONFIRMED",
+  "expect_flags": [],
+  "note": "Paystack reference, recorded match"
+ },
+ {
+  "id": "06",
+  "category": "real",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 20,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "UNVERIFIED",
+  "expect_flags": [],
+  "note": "Clean bank SMS, no Paystack route"
+ },
+ {
+  "id": "07",
+  "category": "real",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 9,900.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "Access Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "UNVERIFIED",
+  "expect_flags": [],
+  "note": "Clean bank SMS, no Paystack route"
+ },
+ {
+  "id": "08",
+  "category": "real",
+  "text": "Zenith Bank Credit Alert: Acct 012****789 credited NGN 33,250.50 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "Zenith Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "UNVERIFIED",
+  "expect_flags": [],
+  "note": "Clean bank SMS, no Paystack route"
+ },
+ {
+  "id": "09",
+  "category": "fake",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "08031234567",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "SENDER_ID_MISMATCH"
+  ],
+  "note": ""
+ },
+ {
+  "id": "10",
+  "category": "fake",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 60,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02.",
+  "sender": "Access Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "BALANCE_LINE_MISSING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "11",
+  "category": "fake",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-2001. Avail Bal: NGN 120,000.00",
+  "sender": "GTBank",
+  "paystack": "miss",
+  "prior_used_reference": null,
+  "amount_kobo": 4500000,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": ""
+ },
+ {
+  "id": "12",
+  "category": "fake",
+  "text": "Zenith Bank Credit Alert: Acct 012****789 credited NGN 75,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-2002. Avail Bal: NGN 120,000.00",
+  "sender": "Zenith Bank",
+  "paystack": "miss",
+  "prior_used_reference": null,
+  "amount_kobo": 7500000,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": ""
+ },
+ {
+  "id": "13",
+  "category": "fake",
+  "text": "UBA Credit Alert: Acct 012****789 credited NGN 30,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02.",
+  "sender": "+2348031234567",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "SENDER_ID_MISMATCH",
+   "BALANCE_LINE_MISSING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "14",
+  "category": "fake",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 90,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Please release now",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "PRESSURE_LANGUAGE"
+  ],
+  "note": ""
+ },
+ {
+  "id": "15",
+  "category": "fake",
+  "text": "First Bank Credit Alert: Acct 012****789 credited NGN 25,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-2003. Avail Bal: NGN 120,000.00",
+  "sender": "08099990000",
+  "paystack": "miss",
+  "prior_used_reference": null,
+  "amount_kobo": 2500000,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": ""
+ },
+ {
+  "id": "16",
+  "category": "fake",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 18,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-2004. Avail Bal: NGN 120,000.00",
+  "sender": "Access Bank",
+  "paystack": "miss",
+  "prior_used_reference": null,
+  "amount_kobo": 1800000,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": ""
+ },
+ {
+  "id": "17",
+  "category": "reused",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-3000. Avail Bal: NGN 120,000.00",
+  "sender": "GTBank",
+  "paystack": "match",
+  "prior_used_reference": "GC-3000",
+  "amount_kobo": 4500000,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": "Paystack match, but payment already used"
+ },
+ {
+  "id": "18",
+  "category": "reused",
+  "text": "Zenith Bank Credit Alert: Acct 012****789 credited NGN 10,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-3001. Avail Bal: NGN 120,000.00",
+  "sender": "Zenith Bank",
+  "paystack": "match",
+  "prior_used_reference": "GC-3001",
+  "amount_kobo": 1000000,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": "Paystack match, but payment already used"
+ },
+ {
+  "id": "19",
+  "category": "reused",
+  "text": "UBA Credit Alert: Acct 012****789 credited NGN 55,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: GC-3002. Avail Bal: NGN 120,000.00",
+  "sender": "UBA",
+  "paystack": "match",
+  "prior_used_reference": "GC-3002",
+  "amount_kobo": 5500000,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": "Paystack match, but payment already used"
+ },
+ {
+  "id": "20",
+  "category": "reused",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 40,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: BANKREF09876. Avail Bal: NGN 120,000.00",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": "BANKREF09876",
+  "amount_kobo": null,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": "Ledger alone"
+ },
+ {
+  "id": "21",
+  "category": "reused",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 40,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: BANKREF19876. Avail Bal: NGN 120,000.00",
+  "sender": "Access Bank",
+  "paystack": "none",
+  "prior_used_reference": "BANKREF19876",
+  "amount_kobo": null,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": "Ledger alone"
+ },
+ {
+  "id": "22",
+  "category": "reused",
+  "text": "First Bank Credit Alert: Acct 012****789 credited NGN 40,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Ref: BANKREF29876. Avail Bal: NGN 120,000.00",
+  "sender": "First Bank",
+  "paystack": "none",
+  "prior_used_reference": "BANKREF29876",
+  "amount_kobo": null,
+  "expect_verdict": "NOT_FOUND",
+  "expect_flags": [],
+  "note": "Ledger alone"
+ },
+ {
+  "id": "23",
+  "category": "edited wording",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 45,00.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "AMOUNT_FORMAT_ODD"
+  ],
+  "note": ""
+ },
+ {
+  "id": "24",
+  "category": "edited wording",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 45.000,00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "AMOUNT_FORMAT_ODD"
+  ],
+  "note": ""
+ },
+ {
+  "id": "25",
+  "category": "edited wording",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 31-Feb-2026 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "Access Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "DATE_ODD"
+  ],
+  "note": ""
+ },
+ {
+  "id": "26",
+  "category": "edited wording",
+  "text": "Zenith Bank Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 12/03/24 10:02. Avail Bal: NGN 120,000.00",
+  "sender": "Zenith Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "DATE_ODD"
+  ],
+  "note": ""
+ },
+ {
+  "id": "27",
+  "category": "edited wording",
+  "text": "UBA Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 (fifty thousand naira)",
+  "sender": "UBA",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "AMOUNT_FORMAT_ODD"
+  ],
+  "note": ""
+ },
+ {
+  "id": "28",
+  "category": "edited wording",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 45,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 I am in a hurry, don't wait",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "PRESSURE_LANGUAGE"
+  ],
+  "note": ""
+ },
+ {
+  "id": "29",
+  "category": "transfer request",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 250,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Transfer Request Successful",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "TRANSFER_REQUEST_WORDING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "30",
+  "category": "transfer request",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 250,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 TRANSFER REQUEST SUCCESSFUL",
+  "sender": "Access Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "TRANSFER_REQUEST_WORDING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "31",
+  "category": "transfer request",
+  "text": "Zenith Bank Credit Alert: Acct 012****789 credited NGN 250,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Your transfer request has been received",
+  "sender": "Zenith Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "TRANSFER_REQUEST_WORDING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "32",
+  "category": "transfer request",
+  "text": "UBA Credit Alert: Acct 012****789 credited NGN 250,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 transfer request successful",
+  "sender": "UBA",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "TRANSFER_REQUEST_WORDING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "33",
+  "category": "transfer request",
+  "text": "First Bank Credit Alert: Acct 012****789 credited NGN 250,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Transfer   Request   Successful",
+  "sender": "First Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "TRANSFER_REQUEST_WORDING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "34",
+  "category": "transfer request",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 250,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Request successful for your transfer",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "TRANSFER_REQUEST_WORDING"
+  ],
+  "note": ""
+ },
+ {
+  "id": "35",
+  "category": "phishing link",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 70,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Confirm here http://pay-verify.example/ok",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "CONTAINS_LINK"
+  ],
+  "note": ""
+ },
+ {
+  "id": "36",
+  "category": "phishing link",
+  "text": "Access Bank Credit Alert: Acct 012****789 credited NGN 70,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Confirm here https://secure-bank.example/credit",
+  "sender": "Access Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "CONTAINS_LINK"
+  ],
+  "note": ""
+ },
+ {
+  "id": "37",
+  "category": "phishing link",
+  "text": "Zenith Bank Credit Alert: Acct 012****789 credited NGN 70,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Confirm here www.credit-check.example",
+  "sender": "Zenith Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "CONTAINS_LINK"
+  ],
+  "note": ""
+ },
+ {
+  "id": "38",
+  "category": "phishing link",
+  "text": "UBA Credit Alert: Acct 012****789 credited NGN 70,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Confirm here bit.ly/3abcXYZ",
+  "sender": "UBA",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "CONTAINS_LINK"
+  ],
+  "note": ""
+ },
+ {
+  "id": "39",
+  "category": "phishing link",
+  "text": "First Bank Credit Alert: Acct 012****789 credited NGN 70,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Confirm here tinyurl.com/y8abcde",
+  "sender": "First Bank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "CONTAINS_LINK"
+  ],
+  "note": ""
+ },
+ {
+  "id": "40",
+  "category": "phishing link",
+  "text": "GTBank Credit Alert: Acct 012****789 credited NGN 70,000.00 from SAMPLE PAYER on 16-Nov-2026 10:02. Avail Bal: NGN 120,000.00 Confirm here t.co/AbCdEf",
+  "sender": "GTBank",
+  "paystack": "none",
+  "prior_used_reference": null,
+  "amount_kobo": null,
+  "expect_verdict": "SUSPICIOUS",
+  "expect_flags": [
+   "CONTAINS_LINK"
+  ],
+  "note": ""
+ }
+]

@@ -21,6 +21,9 @@ RED_FLAG_CODES = (
     "PRESSURE_LANGUAGE",
     "SCREENSHOT_EDIT_SIGNS",
     "TRANSFER_REQUEST_WORDING",
+    "CONTAINS_LINK",
+    "BENEFICIARY_NOT_MERCHANT",
+    "SESSION_ID_DATE_MISMATCH",
 )
 
 # Lower-case phrases that urge the shop to release goods at once. Edit here.
@@ -87,6 +90,11 @@ class ParsedAlert:
     claimed_reference: str | None = None
     red_flags: list[str] = field(default_factory=list)
     screenshot_phash: str | None = None
+    beneficiary_bank: str | None = None
+    beneficiary_name: str | None = None
+    beneficiary_account_last4: str | None = None  # last 4 digits only, never more
+    status_text: str | None = None
+    session_id: str | None = None
 
 
 Span = tuple[int, int]
@@ -160,6 +168,48 @@ def _find_account_tokens(text: str) -> list[Span]:
     return spans
 
 
+def _digits_agree(token: str, kobo: int) -> bool:
+    """Check that the digits written in ``token`` match the converted ``kobo``.
+
+    Why: a second, separate look at the digits catches any slip in the
+    conversion. Whole digits plus two decimal digits must equal the kobo
+    number, ignoring leading zeros.
+    """
+    whole, _, frac = token.partition(".")
+    digits = re.sub(r"\D", "", whole) + re.sub(r"\D", "", frac).ljust(2, "0")
+    return (digits.lstrip("0") or "0") == str(kobo)
+
+
+_MARKER_PREFIX_RE = re.compile(r"^(?:ngn|\u20a6|n)\s*", re.IGNORECASE)
+_MARKER_SUFFIX_RE = re.compile(r"\s*(?:ngn|naira)$", re.IGNORECASE)
+
+
+def parse_amount_text(text: object) -> tuple[int | None, bool]:
+    """Turn amount text such as ``N3,300,000.00`` into kobo.
+
+    Returns ``(kobo, odd)``. Blank or non-text input gives ``(None, False)``,
+    meaning nothing was written. A written amount that is not a clean number,
+    or whose digits disagree with the converted kobo, gives ``(None, True)``
+    so the caller can add AMOUNT_FORMAT_ODD. It never raises.
+    """
+    try:
+        if not isinstance(text, str):
+            return None, False
+        cleaned = text.replace("\u00a0", " ").replace("\u202f", " ").strip()
+        if not cleaned:
+            return None, False
+        cleaned = _MARKER_PREFIX_RE.sub("", cleaned, count=1)
+        cleaned = _MARKER_SUFFIX_RE.sub("", cleaned).strip()
+        kobo = _parse_amount_token(cleaned)
+        if kobo is None or len(cleaned.partition(".")[0].replace(",", "")) > 12:
+            return None, True
+        if not _digits_agree(cleaned, kobo):
+            return None, True
+        return kobo, False
+    except Exception:  # noqa: BLE001 - odd input is reported, never raised
+        return None, True
+
+
 @dataclass(frozen=True)
 class _AmountCandidate:
     span: Span
@@ -189,7 +239,10 @@ def _classify_amount(token: str, k_suffix: bool) -> tuple[int | None, str]:
         return None, "odd_format"
     if len(m.group("frac") or "") > 2:
         return None, "too_many_decimals"
-    return _parse_amount_token(token, k_suffix), "ok"
+    kobo = _parse_amount_token(token, k_suffix)
+    if kobo is not None and not k_suffix and not _digits_agree(token, kobo):
+        return None, "odd_format"
+    return kobo, "ok"
 
 
 def _overlaps(span: Span, spans: Iterable[Span]) -> bool:
@@ -403,6 +456,23 @@ def _has_transfer_request(text: str) -> bool:
     )
 
 
+# Short-link domains that scammers use to hide where a link goes. Edit here.
+SHORT_LINK_DOMAINS = (
+    "bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rb.gy", "is.gd",
+    "goo.gl", "ow.ly", "shorturl.at", "tiny.cc", "lnkd.in",
+)
+_LINK_RE = re.compile(
+    r"(?<!\w)(?:https?://|www\.)\S"
+    r"|(?<![\w.-])(?:" + "|".join(re.escape(d) for d in SHORT_LINK_DOMAINS) + r")(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+def _has_link(text: str) -> bool:
+    """True when ``text`` holds a web link or a short-link domain (phishing sign)."""
+    return _LINK_RE.search(text) is not None
+
+
 _ACCOUNT_RE = re.compile(r"(?<![\d*])\d{3,4}\*{1,6}\d{3,4}(?![\d*])")
 _NARRATION_RE = re.compile(
     r"(?<![A-Za-z])(?:narration|description|desc|remarks)(?![A-Za-z])"
@@ -411,7 +481,12 @@ _NARRATION_RE = re.compile(
 )
 _NARRATION_MAX = 200
 _REFERENCE_RE = re.compile(
-    r"(?<![A-Za-z])(?:session[ \t]*id|ref[ \t]*no|reference|ref)(?![A-Za-z])"
+    r"(?<![A-Za-z])(?:ref[ \t]*no|reference|ref)(?![A-Za-z])"
+    r"[ \t]*:?[ \t]*(?P<val>[A-Za-z0-9/\-]{4,50})(?![A-Za-z0-9/\-])",
+    re.IGNORECASE,
+)
+_SESSION_RE = re.compile(
+    r"(?<![A-Za-z])session[ \t]*id(?![A-Za-z])"
     r"[ \t]*:?[ \t]*(?P<val>[A-Za-z0-9/\-]{4,50})(?![A-Za-z0-9/\-])",
     re.IGNORECASE,
 )
@@ -447,8 +522,14 @@ def _find_reference(text: str) -> tuple[str, Span] | None:
     return (m.group("val"), m.span()) if m else None
 
 
+def _find_session(text: str) -> tuple[str, Span] | None:
+    """Return the first Session ID value and the span of its label and value."""
+    m = _SESSION_RE.search(text)
+    return (m.group("val"), m.span()) if m else None
+
+
 def _extract_reference(text: str) -> str | None:
-    """Return the identifier after a ``Ref``, ``Ref No``, ``Reference`` or ``Session ID`` label."""
+    """Return the identifier after a ``Ref``, ``Ref No`` or ``Reference`` label."""
     found = _find_reference(text)
     return found[0] if found else None
 
@@ -561,6 +642,7 @@ def _parse_body(text: str, sender_id: str | None) -> ParsedAlert:
     flags = _sender_flags(sender_id)
     account = _find_account(text)
     reference = _find_reference(text)
+    session = _find_session(text)
     account_masked = account[0] if account else None
     narration = _extract_narration(text)
     claimed_reference = reference[0] if reference else None
@@ -568,6 +650,8 @@ def _parse_body(text: str, sender_id: str | None) -> ParsedAlert:
         flags.add("PRESSURE_LANGUAGE")
     if _has_transfer_request(text):
         flags.add("TRANSFER_REQUEST_WORDING")
+    if _has_link(text):
+        flags.add("CONTAINS_LINK")
     balances = _balance_matches(text)
     available_balance_kobo = balances[0][1] if balances else None
     if not balances:
@@ -584,6 +668,8 @@ def _parse_body(text: str, sender_id: str | None) -> ParsedAlert:
         date_masks.append(account[1])
     if reference:
         date_masks.append(reference[1])
+    if session:
+        date_masks.append(session[1])
     alert_time, date_odd = _scan_dates(text, date_masks)
     if date_odd:
         flags.add("DATE_ODD")
@@ -598,7 +684,51 @@ def _parse_body(text: str, sender_id: str | None) -> ParsedAlert:
         available_balance_kobo=available_balance_kobo,
         claimed_reference=claimed_reference,
         red_flags=_collect_flags(flags),
+        session_id=session[0] if session else None,
     )
+
+
+def _text_rule_flags(text: str) -> set[str]:
+    """Run only the text rules: request wording, pressure, link, amount, date.
+
+    Why: a screenshot's words (status line, remark, printed date, amount) need
+    the same checks as an SMS, without the sender or balance rules.
+    """
+    flags: set[str] = set()
+    if _has_pressure(text):
+        flags.add("PRESSURE_LANGUAGE")
+    if _has_transfer_request(text):
+        flags.add("TRANSFER_REQUEST_WORDING")
+    if _has_link(text):
+        flags.add("CONTAINS_LINK")
+    balances = _balance_matches(text)
+    amount_masks = [span for span, _ in balances] + _find_account_tokens(text)
+    amount_kobo, _, any_odd = _extract_amount(text, amount_masks)
+    words_kobo = _amount_words_kobo(text)
+    if any_odd or (
+        words_kobo is not None and amount_kobo is not None and words_kobo != amount_kobo
+    ):
+        flags.add("AMOUNT_FORMAT_ODD")
+    date_masks = [span for span, _ in balances]
+    for found in (_find_account(text), _find_reference(text), _find_session(text)):
+        if found:
+            date_masks.append(found[1])
+    if _scan_dates(text, date_masks)[1]:
+        flags.add("DATE_ODD")
+    return flags
+
+
+def scan_text_flags(text: object) -> list[str]:
+    """Return the red flags found by the text rules alone, in code order.
+
+    Used for the words read from a screenshot. Never raises: bad input gives [].
+    """
+    try:
+        if not isinstance(text, str):
+            return []
+        return _collect_flags(_text_rule_flags(text[:MAX_TEXT_LENGTH]))
+    except Exception:  # noqa: BLE001 - a failed scan must not stop a check
+        return []
 
 
 def parse_sms_alert(text: str, sender_id: str | None) -> ParsedAlert:

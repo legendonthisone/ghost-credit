@@ -8,8 +8,8 @@ The module has four jobs:
 
 1. `decide(parsed, paystack_result, lookup_result)` chooses a verdict with the four fixed rules from `.kiro/steering/payments-nigeria.md`, plus one stricter step for a network match. It is pure and total: it never raises and calls nothing outside itself.
 2. `risk_notes(parsed, *, alert_text=None, large_amount_kobo=50000000)` returns plain-English cautions. `decide_with_notes(...)` returns a frozen `Decision` that holds the Verdict and those notes. Notes never change the verdict code or the red flags.
-3. `Explainer`, `TemplateExplainer` and `FakeExplainer` write the wording. The Explainer can change the words, never the verdict.
-4. `build_reply(verdict, parsed, explainer, risk_notes=None)` asks an Explainer for text, falls back to the reasons if the Explainer fails, and enforces the Check_Reminder.
+3. `build_reply(verdict, parsed, explainer, risk_notes=None)` builds the reply the owner reads from fixed text only: the Confirmed_Reply for CONFIRMED, or a fixed headline, a red-flags section, the risk notes and the Check_Reminder for the other three codes. It holds no AI free text. The `explainer` parameter is kept for compatibility and ignored.
+4. `Explainer`, `TemplateExplainer`, `FakeExplainer` and the `ai_explainer` module stay in the code, unchanged, but are out of the reply path. Nothing in `build_reply` calls them.
 
 Design decisions and reasons:
 
@@ -21,9 +21,9 @@ Design decisions and reasons:
 | One outer try/except returns UNVERIFIED | UNVERIFIED never says money arrived, and its reply still carries the Check_Reminder (Requirement 4.8). |
 | Import `PaystackResult`, do not define it | The real dataclass already exists in `ghost_credit.paystack`. A second type with the same name would invite mistakes (Requirement 9.4). |
 | Risk notes live only on `Decision` | `decide` keeps its signature and returns the plain `Verdict` from the contract. `Verdict` is not extended (Requirement 5.1). |
-| Reminder enforced in Reply_Builder | A future AI Explainer cannot drop it (Requirement 7.1). TemplateExplainer also writes it, and Reply_Builder never doubles it (Requirement 7.3). |
+| Reply built from fixed text in Reply_Builder | No Explainer text can reach the owner, so a reply can never carry invented wording, a day or time word, or a missing reminder (Requirements 6.1, 6.2, 7.1). |
 | Money as integer kobo, no floats | `tech.md` data rules. The threshold and amount comparison use ints only (Requirement 5.8). |
-| No AI model, client or call | Cost rule in `tech.md` and `boundaries.md`. The Explainer is an interface with fixed-template and fake implementations (Requirement 6.8). |
+| No AI model, client or call | Cost rule in `tech.md` and `boundaries.md`. The Explainer classes stay in the code but are not called when a reply is built (Requirements 6.15, 6.16). |
 
 Research: no outside sources were needed. The design rests on the repo files: `requirements.md`, `src/ghost_credit/paystack.py`, `src/ghost_credit/parser.py`, `.kiro/specs/pattern-network-hook/design.md`, `docs/pattern-network-contract.md` and the steering files.
 
@@ -32,7 +32,7 @@ Research: no outside sources were needed. The design rests on the repo files: `r
 | Item | Source | How this design uses it |
 |---|---|---|
 | `ParsedAlert` | `parser.py`, frozen dataclass | Reads `red_flags` (list of str), `amount_kobo` (int or None) and `alert_time` (naive `datetime` or None). Never reads other fields. |
-| `RED_FLAG_CODES` | `parser.py` | Six codes today. Requirement text adds `TRANSFER_REQUEST_WORDING`, which the parser does not list yet. The reason table below covers it already, and any code not in the table gets a generic sentence. |
+| `RED_FLAG_CODES` | `parser.py` | Six codes today. Requirement text adds `TRANSFER_REQUEST_WORDING`, `CONTAINS_LINK` and `BENEFICIARY_NOT_MERCHANT`, which the parser does not list yet. The flag sentence table below covers all three already, and any code not in the table gets a generic sentence. |
 | `PaystackResult` | `paystack.py`, frozen dataclass: `status`, `checked`, `matched_reference`, `amount_kobo`, `paid_at`, `reason` | Imported. Only `status` and `checked` are read. |
 | `Verdict` | `pattern_network.py` (planned in pattern-network-hook) | Built with `code`, `decided_by`, `paystack_checked`, `owner_outcome`, `reasons`. Its constructor raises `ValueError` for a bad `code` or `owner_outcome`, which the outer try/except covers. |
 | `LookupResult` | `pattern_network.py` | Reads only `network_available` and `matched`. `Match` details never affect the verdict. |
@@ -63,8 +63,7 @@ flowchart TD
     W --> DEC[Decision]
     V --> R[build_reply]
     RN --> R
-    E[Explainer.explain] --> R
-    R --> T[Reply string, Check_Reminder enforced]
+    R --> T[Reply string from fixed text]
 ```
 
 Rule order inside `decide` (stop at the first that applies):
@@ -145,13 +144,15 @@ Flag sentence table (everyday words, no code names, each well under 120 characte
 | SENDER_ID_MISMATCH | "The message came from a phone number, not from a bank." |
 | BALANCE_LINE_MISSING | "The alert has no available balance line, which banks normally include." |
 | AMOUNT_FORMAT_ODD | "The amount is written in a strange way." |
-| DATE_ODD | "The date or time on the alert looks wrong." |
+| DATE_ODD | "The date on the alert looks wrong." |
 | PRESSURE_LANGUAGE | "The message pushes you to release goods before you can check." |
 | SCREENSHOT_EDIT_SIGNS | "The screenshot shows signs it may have been edited." |
 | TRANSFER_REQUEST_WORDING | "The message says a transfer was requested, not received." |
+| CONTAINS_LINK | "The message has a link in it." |
+| BENEFICIARY_NOT_MERCHANT | "The payment was made to an account that is not yours." |
 | any other entry, including a non-string | "Something else about this alert looks wrong." |
 
-Because every sentence is fixed and short, an arbitrarily long or unknown code in `red_flags` can never push a reason past 120 characters. The earlier approach of printing the codes in one line is dropped, and the old caveat about 101-character code lists no longer applies. A list with several entries produces several reasons, and the 120 limit applies to each (Requirements 3.5, 3.6). Duplicate entries each get a reason, because the requirement says one reason for each entry.
+No reason or flag sentence holds a Day_Time_Word (Requirements 3.13, 10.3). The same table feeds the Flag_Lines of the reply, each with a `- ` prefix (Requirement 6.6). Because every sentence is fixed and short, an arbitrarily long or unknown code in `red_flags` can never push a reason past 120 characters. The earlier approach of printing the codes in one line is dropped, and the old caveat about 101-character code lists no longer applies. A list with several entries produces several reasons, and the 120 limit applies to each (Requirements 3.5, 3.6). Duplicate entries each get a reason, because the requirement says one reason for each entry.
 
 ### risk_notes
 
@@ -159,13 +160,14 @@ Because every sentence is fixed and short, an arbitrarily long or unknown code i
 risk_notes(parsed, *, alert_text=None, large_amount_kobo=50000000) -> list[str]
 ```
 
-Pure, keyword-only extras, never raises (Requirement 5.12), never changes `parsed` (Requirement 5.13). It collects up to three notes in this fixed order and returns each at most once (Requirement 5.11).
+Pure, keyword-only extras, never raises (Requirement 5.12), never changes `parsed` (Requirement 5.13). It collects up to four notes in this fixed order and returns each at most once (Requirement 5.11).
 
 | Order | Note text (exact) | Applies when |
 |---|---|---|
 | 1 | `Sent late on a Friday or at the weekend, a common time for fake alerts.` | `alert_time` is a `datetime` and, as Lagos time, it is a Friday at 14:00 or later, or a Saturday, or a Sunday |
 | 2 | `Large amount. Take extra care before releasing goods.` | `amount_kobo` is an `int` (not a bool) and `amount_kobo >= threshold` |
 | 3 | `Someone is coming to collect at once. Do not release goods until the money shows in your bank app.` | The normalised `alert_text` contains a collection word or phrase |
+| 4 | `Do not click any link in this message.` | The `red_flags` of `parsed` include `CONTAINS_LINK` (Requirement 5.14) |
 
 Lagos time handling (note 1):
 
@@ -206,11 +208,13 @@ decide_with_notes(parsed, paystack_result, lookup_result, *, alert_text=None,
 
 ### Explainer and FakeExplainer
 
-`Explainer` is an abstract base class (`abc.ABC`) with one method: `explain(verdict, parsed, risk_notes) -> str` (Requirement 6.1). `build_reply` passes it a deep copy of the Verdict and a copy of the notes list, so even a careless Explainer cannot change the real verdict (Requirement 6.10).
+`Explainer` is an abstract base class (`abc.ABC`) with one method: `explain(verdict, parsed, risk_notes) -> str` (Requirement 6.1). The Explainer classes are out of the reply path: `build_reply` never calls them (Requirement 6.15). Requirement numbers cited in the Explainer and TemplateExplainer sections below describe these retained classes, which Requirement 6.15 keeps unchanged in behaviour.
 
 `FakeExplainer` returns the same fixed string for equal arguments, built only from `verdict.code`, `verdict.reasons` and the notes. It makes no external call (Requirement 6.7).
 
 ### TemplateExplainer
+
+This class stays in the code, unchanged, and is not used to build a reply. Its text is no longer what the owner reads. The `build_reply` headlines below reuse the non-confirmed headlines of its table.
 
 `TemplateExplainer.explain` builds the reply from fixed text. It makes no AI call and no network call (Requirements 6.2, 6.8). Layout, in WhatsApp-friendly lines:
 
@@ -238,7 +242,7 @@ Headline templates, one per code. Each starts with the Owner_Label and an instru
 | UNVERIFIED | UNVERIFIED | `UNVERIFIED. Check first before you release anything. Nothing here proves this alert either way.` |
 | any other code | UNVERIFIED | Same as UNVERIFIED (safe side) |
 
-The already-used headline is chosen only when the code is NOT_FOUND and the `reasons` list holds `REASON_ALREADY_USED` (imported from `ghost_credit.paystack`). It is the first line of the reply. Every other case keeps the headline in the table above, the reasons list still follows, and `build_reply` still adds the Check_Reminder (Requirement 6.12).
+The already-used headline is chosen only when the code is NOT_FOUND and the `reasons` list holds `REASON_ALREADY_USED` (imported from `ghost_credit.paystack`). It is the first line of the reply. Every other case keeps the headline in the table above, the reasons list still follows, and `build_reply` still adds the Check_Reminder (Requirement 6.10 for the reply).
 
 List rules:
 
@@ -254,20 +258,48 @@ List rules:
 build_reply(verdict, parsed, explainer, risk_notes=None) -> str
 ```
 
-Never raises. Steps:
+Pure and never raises. The `explainer` argument is kept so old callers still work. It is ignored, and no method of it is called (Requirement 6.2). Steps:
 
-1. Read the code once from the original verdict, `getattr(verdict, "code", None)`. Keep only `str` items of `risk_notes` (None means an empty list). These are the `code` and `notes` used for the rest of the function.
-2. Call `explainer.explain(deepcopy(verdict), parsed, list(notes))` inside try/except.
-3. If it raised, or the value is not a `str`, or is empty after stripping whitespace, use the fallback text (Requirement 6.11): the `verdict.reasons` joined with a single space, then each Risk_Note, with the parts joined by a newline. Non-string reasons are skipped. If the Verdict has no readable reasons, the fallback text may be empty.
-4. If `code == CONFIRMED`, return the text unchanged (Requirement 7.4).
-5. Otherwise (NOT_FOUND, SUSPICIOUS, UNVERIFIED or any unknown code), strip trailing whitespace from the text. If the result ends with `CHECK_REMINDER`, return it. If not, return the result, a newline (nothing for empty text) and `CHECK_REMINDER` (Requirements 7.1 to 7.3).
+1. Read the code once from the Verdict, `getattr(verdict, "code", None)`. Read the flags with `_flags_of(parsed)`. Keep only `str` items of `risk_notes` (None means an empty list) (Requirement 6.14).
+2. If the code is `CONFIRMED`, return the constant `CONFIRMED_REPLY`, exactly `Paystack confirms the money is in. You can release the goods.` Nothing else is added (Requirements 6.3, 7.3).
+3. Otherwise (NOT_FOUND, SUSPICIOUS, UNVERIFIED, or an unknown or unreadable code treated as UNVERIFIED, Requirement 6.13), pick the headline from the table below.
+4. Build the flags section. With one or more flags: the line `Red flags found:` then one `- ` line for each entry of the flags in list order, using the flag sentence table (Requirement 6.6). With no flags: the single line `No red flags found in the document.` (Requirement 6.7).
+5. Build the notes. If `CONTAINS_LINK` is among the flags and the Link_Note is not already in the notes, append `Do not click any link in this message.` after the last note (Requirement 6.9). Each note is its own line, with no prefix.
+6. Join the parts with one blank line between them, in this order: headline, flags section, notes (left out with its blank line when there are none), `CHECK_REMINDER` as the last line (Requirements 6.4, 6.8, 7.1).
+7. An outer try/except returns the safe reply: the UNVERIFIED headline, a blank line, the no-flags line, a blank line and the reminder.
+
+Headlines (fixed text, no Day_Time_Word):
+
+| Verdict code | Headline |
+|---|---|
+| NOT_FOUND | `GHOST. Hold the goods. Paystack has no matching payment for this alert.` |
+| NOT_FOUND, and `reasons` include `REASON_ALREADY_USED` | `GHOST. Hold the goods. This payment was already used.` |
+| SUSPICIOUS | `SUSPICIOUS. Hold the goods. This alert has warning signs.` |
+| UNVERIFIED, or any other code | `UNVERIFIED. Check first before you release anything. Nothing here proves this alert either way.` |
+
+Layout for a non-confirmed reply (notes and flag lines vary):
+
+```
+SUSPICIOUS. Hold the goods. This alert has warning signs.
+
+Red flags found:
+- The message has a link in it.
+- The date on the alert looks wrong.
+
+Large amount. Take extra care before releasing goods.
+Do not click any link in this message.
+
+Check your own bank app before releasing goods.
+```
 
 Effects:
 
-- The reply for a non-CONFIRMED code always ends with the reminder and no character follows it.
-- Risk notes sit after the reasons and before the reminder, because the template and the fallback both put them there and the reminder is appended last (Requirement 7.5).
-- Feeding a finished reply back in through an Explainer that returns it unchanged yields the same reply, because step 5 strips trailing whitespace and then finds the reminder already in place (Requirement 7.6).
-- Because `code` was read from the original Verdict before the Explainer ran, the Explainer has no way to change it (Requirement 6.10).
+- The reply for a non-CONFIRMED code always ends with the reminder, once, and holds either `Red flags found:` or `No red flags found in the document.` (Requirements 7.1, 7.2).
+- Only a CONFIRMED code returns the Confirmed_Reply, so a reply for a screenshot alert with no Paystack match never is it and never starts with `ALIVE` (Requirements 7.3, 7.4).
+- Day and time words: headlines, flag sentences, the no-flags line and the reminder hold none. Only the Weekend_Note can, and only when it is among the notes (Requirements 10.1, 10.4, 10.5).
+- Risk notes sit after the flags section and before the reminder (Requirement 7.5).
+- The reply depends only on the code, the reasons (for the already-used headline), the flags and the notes, so equal arguments give an equal reply (Requirement 7.6).
+- `build_reply` does not change the Verdict (Requirement 6.12).
 
 ## Data Models
 
@@ -376,39 +408,63 @@ For any `alert_text` built from filler text with a collection word or phrase ins
 
 ### Property 15: The note list is ordered, unique and safe
 
-For any inputs, `risk_notes` returns a list that is a subsequence of the three fixed notes in the order Friday-or-weekend, large amount, collection, with no repeats. It returns an empty list when no note applies and when an internal error is forced, and it leaves the ParsedAlert unchanged.
+For any inputs, `risk_notes` returns a list that is a subsequence of the four fixed notes in the order Friday-or-weekend, large amount, collection, link, with no repeats. The link note is present exactly when `red_flags` include `CONTAINS_LINK`. It returns an empty list when no note applies and when an internal error is forced, and it leaves the ParsedAlert unchanged.
 
-**Validates: Requirements 5.11, 5.12, 5.13**
+**Validates: Requirements 5.11, 5.12, 5.13, 5.14**
 
 ### Property 16: TemplateExplainer text is short, plain and ordered
 
 For any Verdict returned by `decide` and any list of Risk_Note strings, the TemplateExplainer text starts with the Owner_Label for the code, has at most three sentences before the "Why:" list, lists at most the first 3 reasons, places every Risk_Note after the reasons, contains no Red_Flag_Code, and ends with the Check_Reminder when the code is not CONFIRMED. When the code is NOT_FOUND and the reasons include `REASON_ALREADY_USED`, the first line is exactly `GHOST. Hold the goods. This payment was already used.`, and for every other Verdict the first line is the headline of its code.
 
-**Validates: Requirements 6.3, 6.4, 6.5, 6.6, 6.12**
+**Validates: Requirements 6.15**
 
 ### Property 17: FakeExplainer is deterministic
 
-For any Verdict, ParsedAlert and note list, two calls to FakeExplainer with equal arguments return equal strings, and the arguments are unchanged.
+For any Verdict, ParsedAlert and note list, two calls to FakeExplainer with equal arguments return equal strings, and the arguments are unchanged. This class is out of the reply path and the property guards its unchanged behaviour.
 
-**Validates: Requirements 6.7**
+**Validates: Requirements 6.15**
 
-### Property 18: build_reply keeps the verdict and survives bad Explainers
+### Property 18: build_reply ignores the Explainer and keeps the verdict
 
-For any Verdict and any Explainer (TemplateExplainer, FakeExplainer, one returning arbitrary text, one returning a non-string or whitespace-only value, one that raises, one that tries to change the Verdict it receives), `build_reply` does not raise, leaves the Verdict code and reasons equal to their values before the call, and returns a string. When the Explainer fails or returns a non-string or empty text, the reply is built from the reasons joined with a single space followed by each Risk_Note, plus the Check_Reminder when the code is not CONFIRMED.
+For any Verdict, ParsedAlert and note list, and any `explainer` value (TemplateExplainer, FakeExplainer, one that raises on any call, one that tries to change the Verdict, None, junk), `build_reply` does not raise, returns a string, calls no method of the explainer, leaves the Verdict equal to its value before the call, and returns the same reply as the call with `explainer` None.
 
-**Validates: Requirements 6.9, 6.10, 6.11**
+**Validates: Requirements 6.2, 6.12, 6.14, 6.15**
 
-### Property 19: Replies for unconfirmed verdicts end with the reminder
+### Property 19: Non-confirmed reply layout is exact
 
-For any Explainer text, any note list and any Verdict with code NOT_FOUND, SUSPICIOUS or UNVERIFIED, the reply from `build_reply` ends with the Check_Reminder with no character after it, the Check_Reminder is not repeated at the end, and the Risk_Notes passed in appear before it. For any Explainer text that already ends with the Check_Reminder, the reply has it once at the end. For any non-blank Explainer text and a CONFIRMED Verdict, the reply equals the Explainer text. This holds for TemplateExplainer, FakeExplainer and an Explainer that returns arbitrary text.
+For any Verdict with code NOT_FOUND, SUSPICIOUS or UNVERIFIED (or an unknown code, read as UNVERIFIED), any `red_flags` list and any list of Risk_Notes, the reply equals an independent oracle: the headline for the code (the already-used headline when the code is NOT_FOUND and `reasons` include `REASON_ALREADY_USED`), a blank line, the flags section (`Red flags found:` and one `- ` line per entry from the flag sentence table, or the single no-flags line), a blank line and the notes one per line when there are any (the Link_Note added last when `CONTAINS_LINK` is among the flags and not already present), then a blank line and the Check_Reminder as the last line. No Risk_Note appears in `reasons`.
 
-**Validates: Requirements 7.1, 7.2, 7.3, 7.4, 7.5, 8.10**
+**Validates: Requirements 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 6.11, 6.13, 7.5, 8.11**
 
-### Property 20: Reply building is idempotent
+### Property 20: Reply building is deterministic (P-new-5)
 
-For any Explainer text, any note list and any of the four Verdict codes, if `build_reply` returns the reply R, then `build_reply` with an Explainer that returns R returns R again.
+For any Verdict, ParsedAlert, `explainer` value and note list, two calls to `build_reply` with equal arguments return equal replies.
 
-**Validates: Requirements 7.6**
+**Validates: Requirements 7.6, 8.17**
+
+### Property 21: A reply holds no day or time word unless the weekend note is present (P-new-1)
+
+For any Verdict, any `red_flags` list (known codes, unknown codes and non-strings) and any subset of the four fixed Risk_Notes, the reply holds no Day_Time_Word as a whole word, ignoring letter case, when the Weekend_Note is not among the notes. When the Weekend_Note is among the notes, the only text that may hold a Day_Time_Word is that note. Every reason that `decide` returns holds no Day_Time_Word.
+
+**Validates: Requirements 3.13, 10.1, 10.2, 10.3, 10.4, 10.5, 8.13**
+
+### Property 22: A screenshot alert without a Paystack match is never confirmed or called ALIVE (P-new-2)
+
+For any ParsedAlert that carries a `screenshot_phash`, any LookupResult and any Paystack input that is not Paystack_Confirmed, the reply from `build_reply` for the Verdict returned by `decide` is not the Confirmed_Reply and does not start with `ALIVE`, and the Verdict code is not CONFIRMED.
+
+**Validates: Requirements 2.4, 7.3, 7.4, 8.14**
+
+### Property 23: The confirmed reply is exactly the fixed sentence (P-new-3)
+
+For any ParsedAlert, any list of Risk_Notes and any `explainer` value, the reply for a Verdict with code CONFIRMED equals `Paystack confirms the money is in. You can release the goods.`, with no flags section, no note and no reminder.
+
+**Validates: Requirements 6.3, 7.3, 8.15**
+
+### Property 24: Non-confirmed replies end with the reminder and show a flags section (P-new-4)
+
+For any Verdict with code NOT_FOUND, SUSPICIOUS or UNVERIFIED, any `red_flags` list, any list of Risk_Notes and any `explainer` value, the reply ends with the Check_Reminder with no character after it, holds it once, and holds either `Red flags found:` or `No red flags found in the document.`
+
+**Validates: Requirements 7.1, 7.2, 8.10, 8.16**
 
 ## Error Handling
 
@@ -420,10 +476,11 @@ For any Explainer text, any note list and any of the four Verdict codes, if `bui
 | `NOT_FOUND` with `checked` False | Mapped to `no_check`, so it is never reported as GHOST. |
 | `risk_notes` meets bad `alert_time`, `amount_kobo`, `alert_text` or `large_amount_kobo` | The affected note is skipped or the default threshold is used. An unexpected error returns `[]` (Requirement 5.12). |
 | `decide_with_notes` | Calls the two total functions, so it never raises. |
-| Explainer raises, returns a non-string, or returns blank text | Reply built from the reasons and notes (Requirement 6.11). No exception reaches the caller. |
-| Explainer tries to change the Verdict | It only receives a deep copy. The original is untouched (Requirement 6.10). |
-| Verdict with empty `reasons` in `build_reply` | Fallback text is empty. For a non-CONFIRMED code the reply is only the Check_Reminder, for CONFIRMED it is an empty string. Verdicts from `decide` always have reasons. |
-| Verdict with an unknown or unreadable code in `build_reply` | Treated as not CONFIRMED, so the reminder is added (the safe side). |
+| Any `explainer` argument, including one that raises or is junk | Ignored. No method of it is called (Requirement 6.2). |
+| Unexpected exception inside `build_reply` | Safe reply: UNVERIFIED headline, no-flags line and the reminder (Requirement 6.12). |
+| Verdict with empty or unreadable `reasons` in `build_reply` | Only the already-used headline depends on `reasons`, so the normal headline is used (Requirement 6.10). |
+| Verdict with an unknown or unreadable code in `build_reply` | Treated as UNVERIFIED, so the reply is never the Confirmed_Reply and ends with the reminder (Requirement 6.13). |
+| `red_flags` that is not a list, or a non-string Risk_Note | Flags treated as empty, note left out (Requirement 6.14). |
 
 Nothing in the module logs, so no alert text, reference or key can leak (Requirement 9.2).
 
@@ -443,8 +500,8 @@ Property tests:
   - `alert_time`: naive and aware datetimes across several offsets, plus None.
   - `amount_kobo` and `large_amount_kobo`: integers around the threshold, plus floats, bools, strings and None.
   - `alert_text`: filler text with inserted terms, case changes, whitespace runs and curly quotes.
-  - Explainer texts: `st.text()` including blank strings and strings ending with the Check_Reminder.
-- Test Explainers: `TemplateExplainer`, `FakeExplainer`, one returning given text, one returning a non-string, one that raises, one that tries to change the Verdict it receives.
+- Explainer arguments for `build_reply`: `TemplateExplainer`, `FakeExplainer`, None, junk, one that raises on any call and one that tries to change the Verdict. The reply must be the same for all of them.
+- Day and time check (P-new-1): a helper that matches the Day_Time_Word list as whole words, ignoring letter case, with Risk_Notes drawn from the four fixed notes.
 
 Example tests (Requirements 8.7 to 8.9, 8.11):
 
@@ -452,9 +509,11 @@ Example tests (Requirements 8.7 to 8.9, 8.11):
 - Paystack mapping examples: `NOT_FOUND` with `checked` False, `UNAVAILABLE`, None and an unreadable value each act as No_Paystack_Check; `NOT_FOUND` with `checked` True and a hand-built `CONFIRMED` with `checked` False.
 - Risk note examples: Friday 13:59 (no note), Friday 14:00 (note), Saturday, Sunday, an aware `alert_time` in another offset that falls on a different weekday in Lagos, an amount one kobo below and exactly at the threshold, and an `alert_text` with curly quotes and mixed letter case.
 - Fallback Verdict forced by a `red_flags` object that raises on copy.
-- TemplateExplainer example for each of the four codes: Owner_Label first, at most 3 reasons, notes after reasons and before the reminder, no network or AI call.
-- A reply for each code ends as expected (reminder for three, none for CONFIRMED).
-- Already-used headline example (Requirement 6.12), in `tests/test_ai_explainer_instruction_examples.py`: a NOT_FOUND Verdict with the reason `REASON_ALREADY_USED` gives the first line `GHOST. Hold the goods. This payment was already used.`. This is an example test and not a property test, because it has one fixed input.
+- TemplateExplainer examples stay as they are, because the class is unchanged.
+- Reply example for each of NOT_FOUND, SUSPICIOUS and UNVERIFIED: headline, flags section, notes and reminder in that order, with and without red flags.
+- Flag sentence examples for CONTAINS_LINK, BENEFICIARY_NOT_MERCHANT and DATE_ODD, and the Link_Note after the other notes.
+- The CONFIRMED reply is exactly `Paystack confirms the money is in. You can release the goods.`, and the other three end with the reminder.
+- Already-used headline example (Requirement 6.10), checked on the reply from `build_reply`: a NOT_FOUND Verdict with the reason `REASON_ALREADY_USED` gives the first line `GHOST. Hold the goods. This payment was already used.`. This is an example test and not a property test, because it has one fixed input.
 
 Smoke checks:
 
@@ -479,6 +538,10 @@ Smoke checks:
 7. **Checkpoint.** Run the full test suite with `PATTERN_NETWORK=off` and fix any failure.
    - Test sub-tasks: none beyond running the suite. Requirement 8.12.
 
+8. **Fixed-text reply update.** Change the flag sentence table (DATE_ODD, CONTAINS_LINK, BENEFICIARY_NOT_MERCHANT), add the Link_Note to `risk_notes`, rewrite `build_reply` to the fixed layout, then update the affected tests.
+   - Test sub-tasks: Properties 15 and 18 to 24, reply examples, flag sentence examples. Requirements 3, 5.14, 6, 7, 10.
+9. **Checkpoint.** Run the full test suite with `PATTERN_NETWORK=off` and fix any failure.
+
 ## Open Points
 
 - **Module path.** `requirements.md` still names `src/ghost_credit/verdict_engine.py` in the Introduction and the Glossary. This design uses `src/ghost_credit/verdict.py`. One of the two must be changed so they match.
@@ -489,4 +552,7 @@ Smoke checks:
 - **Reminder from two places.** Requirement 6.5 has TemplateExplainer write the Check_Reminder and Requirement 7.1 says no Explainer carries the duty. The design satisfies both: the template writes it and Reply_Builder never doubles it.
 - **Duplicate flags.** Requirement 3.6 says one reason for each entry, so a duplicate entry in `red_flags` gives a duplicate reason. The parser never produces duplicates.
 - **GHOST headline for an already-used payment.** Closed. Requirement 6.12 and the headline table now give the first line `GHOST. Hold the goods. This payment was already used.` for this case.
-- **Old `tasks.md`.** `.kiro/specs/verdict-engine/tasks.md` was not touched and may still describe the old design.
+- **New flag codes.** `parser.py` does not yet produce `CONTAINS_LINK` or `BENEFICIARY_NOT_MERCHANT`. The engine handles them already. The parser change belongs to the `alert-parser` spec.
+- **Network-only SUSPICIOUS reply.** A SUSPICIOUS verdict caused only by a network match has no red flags, so its reply shows `No red flags found in the document.` The network reason stays in `reasons` and is not shown in the reply.
+- **Retained Explainer code.** The Explainer classes and the `ai_explainer` module stay but are out of the reply path. Their tests stay as they are.
+- **Old tasks marked done.** Finished tasks 5.x and 6.x keep their ticks. Tasks 8.x in `tasks.md` update the code and tests that the new reply layout changes.

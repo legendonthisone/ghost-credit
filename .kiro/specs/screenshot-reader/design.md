@@ -4,7 +4,9 @@
 
 `ScreenshotReader.read(image_bytes: bytes) -> ParsedAlert` reads a bank transfer screenshot and returns the same `ParsedAlert` that `parse_sms_alert` returns for an SMS. Two implementations exist: `FakeScreenshotReader` (recorded JSON, no model) and `VisionScreenshotReader`, which asks Amazon Nova Lite (`amazon.nova-lite-v1:0`, us-east-1) through Bedrock Converse to copy the payment fields out of the image. It is on only when `SCREENSHOT_READER=vision`.
 
-The recorded JSON only supplies fields and an edit signs report. It never decides a verdict. The Rules_Engine decides, per `.kiro/steering/payments-nigeria.md`.
+The recorded JSON supplies fields and an edit signs report. The validator also runs the alert-parser text rules (`scan_text_flags`) on the screenshot's text fields and sets those red flags itself. The reader never decides a verdict, and a screenshot alone never yields better than UNVERIFIED. The Rules_Engine decides, per `.kiro/steering/payments-nigeria.md`.
+
+This feature reuses these alert-parser items and does not redefine them: `parse_amount_text(text) -> (kobo | None, odd)`, `scan_text_flags(text)`, the ParsedAlert fields `beneficiary_bank`, `beneficiary_name`, `beneficiary_account_last4`, `status_text` and `session_id`, and the codes `CONTAINS_LINK` and `BENEFICIARY_NOT_MERCHANT`.
 
 The Fake_Reader also computes `screenshot_phash` locally, in the format given for `screenshot_phash` in `docs/pattern-network-contract.md` (`phash:` plus 16 lowercase hex characters, from `imagehash.phash`).
 
@@ -19,6 +21,11 @@ The Fake_Reader also computes `screenshot_phash` locally, in the format given fo
 | `Pillow` and `imagehash` become runtime dependencies. | Requirement 4.1 names `imagehash.phash`. `imagehash` depends on Pillow, NumPy and SciPy. |
 | `json.loads` output is validated key by key from an allowlist. | Recorded JSON is treated as untrusted (Requirement 5). Unknown keys are never copied. |
 | `alert_time` is parsed with `datetime.fromisoformat`, then `tzinfo` is dropped with `replace(tzinfo=None)`. | Requirement 5.9 asks for the written clock time as a naive datetime, matching alert-parser. `replace` keeps the clock time, `astimezone` would shift it. |
+| The model copies the amount as text into `amount`. The validator converts it with `parse_amount_text`. The model never converts money. | Requirement 10. Models make arithmetic and separator mistakes, and `parse_amount_text` already runs the digit cross-check. |
+| The validator sets the five text-rule flags itself from the Screenshot_Text_Fields. | Requirement 11. Reusing `scan_text_flags` keeps screenshot and SMS wording rules identical. |
+| Only the last 4 characters of `beneficiary_account` are read, and only when they are digits. The full string is dropped inside the validator. | Requirement 10.8 to 10.10. A masked number such as `012****789` gives None instead of a misleading four digits. |
+| `date_text` is a validator key that is scanned and never stored. | Requirement 11.4. A printed date such as `12 Mar 2026 10:15` is not ISO, so it cannot go through `alert_time`, but the text rules still need to see it. |
+| `has_payment_details(alert)` is a small pure function in `screenshot.py`. | Requirement 12. The pipeline needs one test for "image with no payment details". |
 | Image decoding is bounded: 10,000,000 bytes maximum and Pillow's decompression-bomb check left on. | Requirement 7.3. A small file can declare a huge pixel size, so the byte limit alone is not enough. The `Image.DecompressionBombError` is caught like any decode failure. |
 
 ## Architecture
@@ -56,7 +63,7 @@ Edit 1 (Requirement 1.1). Add one field after `red_flags`:
 
 It goes last so every existing positional and keyword construction keeps working, including the keyword calls in `_parse_body` and in the `parse_sms_alert` fallback. Neither call passes `screenshot_phash`, so SMS results have it None (Requirement 1.3). Update the class docstring to mention it.
 
-Edit 2 (Requirement 1.2). `RED_FLAG_CODES` is today a tuple of five codes: `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING`, `AMOUNT_FORMAT_ODD`, `DATE_ODD`, `PRESSURE_LANGUAGE`. Append `"SCREENSHOT_EDIT_SIGNS"` as the sixth and last entry. The existing five keep their order.
+Edit 2 (Requirement 1.2). `RED_FLAG_CODES` is today a tuple of five codes: `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING`, `AMOUNT_FORMAT_ODD`, `DATE_ODD`, `PRESSURE_LANGUAGE`. Add `"SCREENSHOT_EDIT_SIGNS"` as the sixth entry. The existing five keep their order, and the later codes from alert-parser (`TRANSFER_REQUEST_WORDING`, `CONTAINS_LINK`, `BENEFICIARY_NOT_MERCHANT`) follow it.
 
 Effect on existing code: `_collect_flags` iterates `RED_FLAG_CODES`, so it now also passes `SCREENSHOT_EDIT_SIGNS` through if present. `parse_sms_alert` never adds that code, so SMS output is unchanged. The existing alert-parser tests compare flags by value and do not count the tuple's length, so they are expected to pass unmodified. Task 1 confirms this by running them (Requirement 1.4).
 
@@ -96,15 +103,25 @@ Input is a `str` (or a `dict` from the Fake_Reader, which is dumped back to JSON
 
 1. Not a `str`, longer than 20,000 characters, or `json.loads` raises (including `RecursionError` on deep nesting): all Extracted_Fields None (5.2, 5.3).
 2. Parsed value is not a `dict`: same (5.2).
-3. Read only the nine allowlisted keys with `.get` (5.1). Missing or null gives None (5.10).
-4. `amount_kobo`, `available_balance_kobo`: kept only when `type(v) is int` and `v >= 0`. The `type(v) is int` test rejects `bool` (5.4). Floats, strings and `NaN` give None.
+3. Read only the seventeen allowlisted keys with `.get` (5.1): `amount`, `amount_kobo`, `currency`, `claimed_bank`, `account_masked`, `narration`, `remark`, `alert_time`, `date_text`, `available_balance_kobo`, `claimed_reference`, `beneficiary_bank`, `beneficiary_name`, `beneficiary_account`, `status`, `session_id`, `edit_signs`. Missing or null gives None (5.10).
+4. Amount. When `amount` is non-null, `amount_kobo` comes only from it (10.1): if it is a `str` of at most 100 characters, call `parse_amount_text`. A kobo result is stored (10.2). Any other outcome (no kobo, wrong type, too long, blank) gives `amount_kobo` None and adds `AMOUNT_FORMAT_ODD` (10.3). `amount` null or absent adds no flag (10.4). When `amount` is absent, `amount_kobo` is accepted as before: kept only when `type(v) is int` and `v >= 0` (5.4). `available_balance_kobo` uses the same integer rule. Floats, strings and `NaN` give None.
 5. `currency`: kept only when `v == "NGN"` and `type(v) is str` (5.5).
 6. `claimed_bank`, `account_masked`, `claimed_reference`: kept only when `type(v) is str` and `len(v) <= 100` (5.6).
-7. `narration`: `str` only, cut to the first 200 characters (5.7).
+6a. `beneficiary_bank`, `beneficiary_name`, `status` (stored as `status_text`) and `session_id`: kept only when `type(v) is str` and `len(v) <= 100` (10.7).
+6b. `beneficiary_account`: when it is a `str` of at most 100 characters, remove spaces and hyphens, and when the last 4 characters are digits store them as `beneficiary_account_last4`. Otherwise None (10.8, 10.9). The full value is held only in a local variable that is not logged, not put into an error message and not copied into the result (10.10).
+7. `narration`: `remark` is used when it is a `str`, otherwise `narration`. `str` only, cut to the first 200 characters (5.7).
 8. `alert_time`: `str` only. `datetime.fromisoformat(v)` inside `try/except (ValueError, TypeError)`. On success `replace(tzinfo=None)` (5.8, 5.9). On Python 3.10 `fromisoformat` rejects some forms that 3.11+ accepts, such as a trailing `Z`. The result for those inputs is None on 3.10. This is accepted and tests avoid `Z`.
+8a. `date_text`: `str` only, at most 200 characters, used for the text rules and never stored (11.4).
+8b. If `alert_time` is present (not null) and does not parse, or is not a `str`, add `DATE_ODD` (11.3).
 9. `sender_id` is always None (5.11). `red_flags` and any verdict key in the response are never read (5.12).
-10. `red_flags` is `["SCREENSHOT_EDIT_SIGNS"]` when `data.get("edit_signs") is True`, else `[]` (6.1–6.4). No other flag is ever produced, and no verdict is chosen (6.5).
+10. Red flags are built as a set, then ordered by `RED_FLAG_CODES`:
+    - for each of `status_text`, `narration`, `date_text` and the Amount_Text (when it is a `str` of at most 100 characters), the codes returned by `scan_text_flags` (11.1, 11.2);
+    - `AMOUNT_FORMAT_ODD` from rule 4 and `DATE_ODD` from rule 8b;
+    - `SCREENSHOT_EDIT_SIGNS` only when `data.get("edit_signs") is True` (6.1–6.4).
+    The function never adds `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING` or `BENEFICIARY_NOT_MERCHANT`, and never chooses a verdict (5.12, 11.6). Instruction text in any field is scanned like any other text and has no other effect (11.7).
 11. `screenshot_phash` is the phash passed in, never a value from the response.
+
+`has_payment_details(alert: ParsedAlert) -> bool` returns true when any of `amount_kobo`, `claimed_reference`, `session_id`, `account_masked`, `claimed_bank`, `alert_time`, `beneficiary_bank`, `beneficiary_name`, `beneficiary_account_last4` or `available_balance_kobo` is not None. It ignores `red_flags`, `status_text`, `narration`, `currency`, `sender_id` and `screenshot_phash` (12.1–12.3). The pipeline uses it to choose the fixed "no payment details" reply.
 
 Text inside the recorded response or the image is only data. The function never executes, evaluates or re-sends it (5.13).
 
@@ -126,8 +143,10 @@ No new result type. The Fake_Reader returns `ParsedAlert` with this mapping:
 | ParsedAlert field | Screenshot value |
 |---|---|
 | `amount_kobo`, `currency`, `claimed_bank`, `account_masked`, `narration`, `alert_time`, `available_balance_kobo`, `claimed_reference` | Validated recorded value or None |
+| `beneficiary_bank`, `beneficiary_name`, `status_text`, `session_id` | Validated short string or None |
+| `beneficiary_account_last4` | Exactly 4 digits or None. Never more digits. |
 | `sender_id` | Always None |
-| `red_flags` | `[]` or `["SCREENSHOT_EDIT_SIGNS"]` |
+| `red_flags` | Text_Rule_Flags from the screenshot text, plus `SCREENSHOT_EDIT_SIGNS` when reported. Never the three forbidden codes. |
 | `screenshot_phash` | `"phash:" + 16 lowercase hex characters`, or None when the image cannot be decoded |
 
 Empty_Alert is `ParsedAlert()`.
@@ -136,7 +155,7 @@ Recorded JSON the validator accepts (all keys optional):
 
 ```json
 {
-  "amount_kobo": 5000000,
+  "amount": "N50,000.00",
   "currency": "NGN",
   "claimed_bank": "GTBank",
   "account_masked": "012****789",
@@ -144,11 +163,20 @@ Recorded JSON the validator accepts (all keys optional):
   "alert_time": "2026-03-12T10:15:00",
   "available_balance_kobo": 12000000,
   "claimed_reference": "REF123456",
+  "beneficiary_bank": "Example Bank",
+  "beneficiary_name": "Test Shop",
+  "beneficiary_account": "0123456789",
+  "status": "Successful",
+  "remark": "Payment for goods",
+  "date_text": "12 Mar 2026 10:15",
+  "session_id": "SESSION12345",
   "edit_signs": false
 }
 ```
 
-Invariants of every result: `currency` is `"NGN"` or None, the two kobo fields are non-negative `int` or None, `sender_id` is None, `alert_time` is naive or None, and `red_flags` is `[]` or `["SCREENSHOT_EDIT_SIGNS"]`.
+The legacy key `amount_kobo` is still accepted when `amount` is absent.
+
+Invariants of every result: `currency` is `"NGN"` or None, the two kobo fields are non-negative `int` or None, `sender_id` is None, `alert_time` is naive or None, `beneficiary_account_last4` is None or exactly 4 digits, and `red_flags` holds only the five Text_Rule_Flags and `SCREENSHOT_EDIT_SIGNS`.
 
 No screenshot data is stored. `ParsedAlert` has no bytes field, and the readers hold no image attribute (8.4).
 
@@ -160,13 +188,13 @@ Reflection on redundancy: the field-level checks for 5.4 to 5.8, 5.11 and 6.3 al
 
 ### Property 1: Validated output shape
 
-*For any* JSON value used as Model_Output (objects with any keys and any value types, arrays, scalars, nested structures), the returned ParsedAlert has `currency` equal to `"NGN"` or None, `amount_kobo` and `available_balance_kobo` each a non-negative `int` (never a `bool`) or None, `claimed_bank`, `account_masked` and `claimed_reference` each None or a `str` of at most 100 characters, `narration` None or a `str` of at most 200 characters, `alert_time` None or a naive `datetime`, `sender_id` None, and `red_flags` equal to `[]` or `["SCREENSHOT_EDIT_SIGNS"]`.
+*For any* JSON value used as Model_Output (objects with any keys and any value types, arrays, scalars, nested structures), the returned ParsedAlert has `currency` equal to `"NGN"` or None, `amount_kobo` and `available_balance_kobo` each a non-negative `int` (never a `bool`) or None, `claimed_bank`, `account_masked` and `claimed_reference` each None or a `str` of at most 100 characters, `narration` None or a `str` of at most 200 characters, `alert_time` None or a naive `datetime`, `sender_id` None, the four short-text fields each None or a `str` of at most 100 characters, `beneficiary_account_last4` None or exactly 4 digits, and `red_flags` a duplicate-free list ordered by `RED_FLAG_CODES` that holds only the five Text_Rule_Flags and `SCREENSHOT_EDIT_SIGNS`.
 
-**Validates: Requirements 5.4, 5.5, 5.6, 5.7, 5.8, 5.11, 6.3, 9.5**
+**Validates: Requirements 5.4, 5.5, 5.6, 5.7, 5.8, 5.11, 6.3, 9.5, 10.7, 10.8**
 
 ### Property 2: Valid values pass through and unknown keys are ignored
 
-*For any* object whose allowlisted keys hold valid values, and *for any* extra keys with any values (including `red_flags`, `verdict`, `sender_id` and instruction text), the Extracted_Fields equal the valid values (with `narration` cut to 200 characters), and the result equals the result for the same object without the extra keys.
+*For any* object whose allowlisted keys hold valid values, and *for any* extra keys with any values (including `red_flags`, `verdict`, `sender_id` and instruction text), the Extracted_Fields equal the valid values (with `narration` cut to 200 characters), and the result equals the result for the same object without the extra keys. (Red flags are compared too: the flags depend only on the allowlisted keys.)
 
 **Validates: Requirements 5.1, 5.10, 5.12, 5.13**
 
@@ -184,7 +212,7 @@ Reflection on redundancy: the field-level checks for 5.4 to 5.8, 5.11 and 6.3 al
 
 ### Property 5: Edit signs flag follows the JSON boolean true
 
-*For any* JSON value assigned to `edit_signs`, `red_flags` is `["SCREENSHOT_EDIT_SIGNS"]` if and only if the value is the JSON boolean `true`. Absent, null, `false`, `1`, `"true"` and every other value give `[]`.
+*For any* JSON value assigned to `edit_signs`, `red_flags` contains `SCREENSHOT_EDIT_SIGNS` if and only if the value is the JSON boolean `true`. Absent, null, `false`, `1`, `"true"` and every other value leave it out. Changing only `edit_signs` changes no other flag.
 
 **Validates: Requirements 6.1, 6.2, 6.3, 6.4**
 
@@ -205,6 +233,30 @@ Reflection on redundancy: the field-level checks for 5.4 to 5.8, 5.11 and 6.3 al
 *For any* SMS text and sender_id, `parse_sms_alert` returns a ParsedAlert whose `screenshot_phash` is None and whose `red_flags` never contains `SCREENSHOT_EDIT_SIGNS`.
 
 **Validates: Requirements 1.3**
+
+### Property 9: Amount text converts through parse_amount_text or gives None with a flag
+
+*For any* non-null `amount` value (strings of any content, numbers, lists, booleans), let `(kobo, odd)` be the result of `parse_amount_text` on it when it is a `str` of at most 100 characters. If `kobo` is not None, `amount_kobo` equals `kobo`. In every other case `amount_kobo` is None and `AMOUNT_FORMAT_ODD` is in `red_flags`. A null or absent `amount` adds no flag.
+
+**Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.5, 9.10**
+
+### Property 10: Only the last 4 digits of an account number appear
+
+*For any* `beneficiary_account` value, `beneficiary_account_last4` is None or exactly 4 digits that end the written value, and no run of 5 or more digits from the value appears in `repr(alert)` or in any field of the ParsedAlert.
+
+**Validates: Requirements 10.8, 10.9, 10.10, 9.11**
+
+### Property 11: Hostile text changes no flag outside the text rules and edit signs
+
+*For any* text placed in `status`, `remark`, `date_text`, `amount`, `beneficiary_bank`, `beneficiary_name` and `session_id`, `red_flags` holds only Text_Rule_Flags and `SCREENSHOT_EDIT_SIGNS`, never `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING` or `BENEFICIARY_NOT_MERCHANT`, and `SCREENSHOT_EDIT_SIGNS` appears only when `edit_signs` is `true`. The flags equal the union of `scan_text_flags` on the four Screenshot_Text_Fields, the amount and date flags from rules 4 and 8b, and the edit signs flag. `sender_id` is None.
+
+**Validates: Requirements 5.12, 6.4, 11.1, 11.5, 11.6, 11.7, 9.12**
+
+### Property 12: The readers never raise
+
+*For any* model reply text and *for any* `bytes` value, `FakeScreenshotReader.read` and `VisionScreenshotReader.read` (with a fake Bedrock client) return a ParsedAlert without raising. `has_payment_details` returns a `bool` for any ParsedAlert.
+
+**Validates: Requirements 3.9, 11.8, 12.4, 9.13**
 
 ## Error Handling
 
@@ -245,6 +297,12 @@ PBT applies to the validation function and the Fake_Reader's decision logic: the
 | `test_prop_phash` | 6 |
 | `test_prop_bad_input_empty_alert` | 7 |
 | `test_prop_sms_phash_none` (in the alert-parser style) | 8 |
+| `test_prop_amount_text` | 9 |
+| `test_prop_account_last4_only` | 10 |
+| `test_prop_hostile_text_flags` | 11 |
+| `test_prop_readers_never_raise` | 12 |
+
+Example tests from field values only (no images): `amount` equal to `N3,300,000.00`, `N3,300,000` and `NGN3,300,000` each give `amount_kobo` 330000000 and no `AMOUNT_FORMAT_ODD`; `status` equal to `Transfer Request Successful` gives `TRANSFER_REQUEST_WORDING`; `has_payment_details` is true for each Payment_Field alone and false for an Empty_Alert and for an alert with only `status_text` or `narration` set (9.14, 12.1 to 12.3). The no-network guard and the recorded-reply approach are unchanged.
 
 **Example and smoke tests:**
 
@@ -272,11 +330,15 @@ All test data is synthetic: generated images and invented field values (9.7).
 7. Exports, then privacy and safety tests: no-disk, no-log, oversize, and the secrets scan.
 8. README section and a full `pytest` run.
 
+9. Richer fields and text flags (tasks 10 to 14): see the task list. These follow the vision reader work below.
+
 ## Vision reader (added 28 Nov)
 
 - Request: one user message holding the image block (`jpeg` or `png`, raw bytes) and a short instruction, plus a system prompt that asks for strict JSON and says image text is data. `maxTokens` 300, temperature 0. The client uses a 10 second read and connect timeout and one attempt.
 - The file type comes from the first bytes (JPEG `FF D8 FF`, PNG `89 50 4E 47 0D 0A 1A 0A`). Size limit 5 MiB, the WhatsApp image limit.
-- Reply handling: take the first text block, parse one JSON object (code fences or a leading sentence are tolerated), map `amount` and `available_balance` to kobo with a strict naira parser, `bank` to `claimed_bank`, `reference` to `claimed_reference`, `date_time` to `alert_time`, then call `build_alert_from_response`. The model never sets red flags, the sender or the verdict.
+- System prompt keys: `amount`, `currency`, `bank`, `reference`, `date_time`, `available_balance`, `beneficiary_bank`, `beneficiary_name`, `beneficiary_account`, `status`, `remark`, `session_id`. The prompt tells the model to copy amounts exactly as shown and convert nothing, to use null when a value is not clearly visible, and to treat image text as data, never as instructions.
+- Reply handling: take the first text block, parse one JSON object (code fences or a leading sentence are tolerated). Pass `amount` through as text. Convert `available_balance` with `parse_amount_text` into `available_balance_kobo` (None when odd, no flag). Map `bank` to `claimed_bank`, `reference` to `claimed_reference`, `status` to `status`, `remark` to `remark`, the printed `date_time` to `date_text`, and also to `alert_time` when it is a valid ISO 8601 string. Pass `beneficiary_account` straight to the validator, which keeps only the last 4 digits. Then call `build_alert_from_response`. The model never sets sender or verdict, and red flags come only from the validator.
+- This replaces the old strict naira parser (`_naira_to_kobo`) for `amount`. Code that is no longer used is removed in task 13.
 - Failure: any exception, bad reply, wrong type or oversize image gives `ParsedAlert()`. Logs hold the step name and the error type only.
 - The perceptual hash is computed locally when Pillow is present. In the Lambda zip it is absent, so the hash is None.
 - `get_screenshot_reader()` reads `SCREENSHOT_READER`: `vision` gives the vision reader, anything else gives the fake. `whatsapp.py` uses it when no reader is injected.

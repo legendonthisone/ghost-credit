@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan builds `src/ghost_credit/verdict.py` in Python 3.11 or newer, following the order in the design's "Suggested Implementation Order": module skeleton and Paystack mapping, `decide` and reasons, risk notes, `Decision` and `decide_with_notes`, the Explainers, `build_reply`, then a final checkpoint. Tests use pytest and Hypothesis. Each of the 20 correctness properties in the design is its own test file, named `tests/test_verdict_prop_NN_<name>.py`, and each carries the tag `Feature: verdict-engine, Property N: <property text>` and runs at least 100 examples. Example tests and smoke checks live in separate files.
+This plan builds `src/ghost_credit/verdict.py` in Python 3.11 or newer, following the order in the design's "Suggested Implementation Order": module skeleton and Paystack mapping, `decide` and reasons, risk notes, `Decision` and `decide_with_notes`, the Explainers, `build_reply`, then a final checkpoint. Tasks 8 and 9 were added later for the fixed-text reply (no AI free text, new flag lines, link note, day and time word rule). Tests use pytest and Hypothesis. Each of the 24 correctness properties in the design is its own test file, named `tests/test_verdict_prop_NN_<name>.py`, and each carries the tag `Feature: verdict-engine, Property N: <property text>` and runs at least 100 examples. Example tests and smoke checks live in separate files.
 
 **Dependencies that must exist before task 1 starts:**
 
@@ -189,12 +189,83 @@ No AI model, client or call is added anywhere in this plan. All tests use synthe
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 8.12_
 
+- [ ] 8. Change the reply to fixed text
+  - [ ] 8.1 Update the flag sentence table in `verdict.py`
+    - Change the DATE_ODD sentence to `The date on the alert looks wrong.`
+    - Add CONTAINS_LINK: `The message has a link in it.` and BENEFICIARY_NOT_MERCHANT: `The payment was made to an account that is not yours.`
+    - No reason may hold a day or time word; any other entry keeps the generic sentence
+    - _Requirements: 3.6, 3.13, 10.2, 10.3_
+
+  - [ ] 8.2 Add the link note to `risk_notes` in `verdict.py`
+    - When `red_flags` include CONTAINS_LINK, append `Do not click any link in this message.` after every other note; existing notes unchanged
+    - _Requirements: 5.11, 5.14_
+
+  - [ ] 8.3 Rewrite `build_reply` in `verdict.py` to build the reply from fixed text
+    - Keep the signature; ignore `explainer` and call nothing on it; add the constants `CONFIRMED_REPLY`, `FLAGS_HEADING`, `NO_FLAGS_LINE` and `LINK_NOTE`
+    - CONFIRMED returns exactly `Paystack confirms the money is in. You can release the goods.`
+    - Other codes: fixed headline (already-used headline when the reasons include `REASON_ALREADY_USED`), blank line, `Red flags found:` with one `- ` line per flag or the single no-flags line, blank line and the notes one per line when there are any, blank line, then the Check_Reminder as the last line
+    - Add the link note when CONTAINS_LINK is a flag and the note is missing; unknown or unreadable code is read as UNVERIFIED; non-list flags are empty; non-string notes are dropped; outer try/except returns the UNVERIFIED safe reply
+    - Leave the Explainer classes and the `ai_explainer` module unchanged and out of the reply path
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 6.11, 6.12, 6.13, 6.14, 6.15, 6.16, 7.1, 7.2, 7.3, 7.5, 7.6, 10.1, 10.4, 10.5_
+
+  - [ ]* 8.4 Update `tests/test_verdict_prop_15_note_list.py` for four notes
+    - **Property 15: The note list is ordered, unique and safe**
+    - **Validates: Requirements 5.11, 5.12, 5.13, 5.14**
+
+  - [ ]* 8.5 Rewrite `tests/test_verdict_prop_18_reply_survives_bad_explainers.py`
+    - **Property 18: build_reply ignores the Explainer and keeps the verdict**
+    - **Validates: Requirements 6.2, 6.12, 6.14, 6.15**
+
+  - [ ]* 8.6 Rewrite `tests/test_verdict_prop_19_reminder_enforced.py`
+    - **Property 19: Non-confirmed reply layout is exact**
+    - **Validates: Requirements 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 6.11, 6.13, 7.5, 8.11**
+
+  - [ ]* 8.7 Replace `tests/test_verdict_prop_20_reply_idempotent.py` with `tests/test_verdict_prop_20_reply_deterministic.py`
+    - **Property 20: Reply building is deterministic (P-new-5)**
+    - **Validates: Requirements 7.6, 8.17**
+
+  - [ ]* 8.8 Write property test in `tests/test_verdict_prop_21_no_day_time_words.py`
+    - **Property 21: A reply holds no day or time word unless the weekend note is present (P-new-1)**
+    - **Validates: Requirements 3.13, 10.1, 10.2, 10.3, 10.4, 10.5, 8.13**
+
+  - [ ]* 8.9 Write property test in `tests/test_verdict_prop_22_screenshot_never_alive.py`
+    - **Property 22: A screenshot alert without a Paystack match is never confirmed or called ALIVE (P-new-2)**
+    - **Validates: Requirements 2.4, 7.3, 7.4, 8.14**
+
+  - [ ]* 8.10 Write property test in `tests/test_verdict_prop_23_confirmed_reply_exact.py`
+    - **Property 23: The confirmed reply is exactly the fixed sentence (P-new-3)**
+    - **Validates: Requirements 6.3, 7.3, 8.15**
+
+  - [ ]* 8.11 Write property test in `tests/test_verdict_prop_24_reminder_and_flags_section.py`
+    - **Property 24: Non-confirmed replies end with the reminder and show a flags section (P-new-4)**
+    - **Validates: Requirements 7.1, 7.2, 8.10, 8.16**
+
+  - [ ]* 8.12 Update `tests/test_verdict_reply_examples.py` and add flag sentence examples
+    - Reply for each of NOT_FOUND, SUSPICIOUS and UNVERIFIED with and without red flags, in the order headline, flags section, notes, reminder; exact CONFIRMED reply; already-used headline; link note after the other notes
+    - Flag lines for CONTAINS_LINK, BENEFICIARY_NOT_MERCHANT and DATE_ODD
+    - Remove the example that expects a fallback from a failing Explainer
+    - _Requirements: 8.11, 8.18, 6.10_
+
+  - [ ]* 8.13 Fix older tests that quoted the old DATE_ODD sentence or the old reply
+    - Update `tests/test_verdict_prop_08_reasons_content.py` and any other test that names the old DATE_ODD sentence; TemplateExplainer tests stay as they are
+    - _Requirements: 3.6, 6.15_
+
+  - [ ]* 8.14 Update `tests/test_verdict_smoke.py`
+    - Check that `build_reply` calls no method of the `explainer` argument and that the source still holds no AI model name, AI client or network library
+    - _Requirements: 6.2, 6.16_
+
+- [ ] 9. Final checkpoint for the fixed-text reply
+  - Run the full test suite with `PATTERN_NETWORK=off` and fix any failure
+  - Ensure all tests pass, ask the user if questions arise.
+  - _Requirements: 8.12_
+
 ## Notes
 
 - Requirement 3.12 (the already-used reason) is an addition. Its code and test tasks are 9.4 and 9.5 in `.kiro/specs/paystack-verifier/tasks.md`, because they depend on `paystack.py` task 9.1.
 - Tasks marked with `*` are optional test sub-tasks and can be skipped for a faster MVP; this plan includes all of them.
 - Each property has its own test file and its own task, tagged with its property number and the requirements it checks.
-- Only `verdict.py` is edited by tasks 1.1, 2.1, 3.1, 4.1, 5.1 and 6.1, and they sit in separate waves.
+- Only `verdict.py` is edited by tasks 1.1, 2.1, 3.1, 4.1, 5.1, 6.1, 8.1, 8.2 and 8.3, and they sit in separate waves.
+- `parser.py` does not yet produce `CONTAINS_LINK` or `BENEFICIARY_NOT_MERCHANT`. That change belongs to the `alert-parser` spec, and the engine handles both codes already.
 - Task 1.2 changes one docstring line in `paystack.py` and nothing else.
 
 ## Task Dependency Graph
@@ -209,7 +280,12 @@ No AI model, client or call is added anywhere in this plan. All tests use synthe
     { "id": 4, "tasks": ["3.2", "3.3", "3.4", "3.5", "3.6", "4.1"] },
     { "id": 5, "tasks": ["4.2", "4.3", "5.1"] },
     { "id": 6, "tasks": ["5.2", "5.3", "5.4", "6.1"] },
-    { "id": 7, "tasks": ["6.2", "6.3", "6.4", "6.5", "6.6"] }
+    { "id": 7, "tasks": ["6.2", "6.3", "6.4", "6.5", "6.6"] },
+    { "id": 8, "tasks": ["8.1"] },
+    { "id": 9, "tasks": ["8.2"] },
+    { "id": 10, "tasks": ["8.3"] },
+    { "id": 11, "tasks": ["8.4", "8.5", "8.6", "8.7", "8.8", "8.9", "8.10", "8.11", "8.12", "8.13", "8.14"] },
+    { "id": 12, "tasks": ["9"] }
   ]
 }
 ```

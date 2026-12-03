@@ -1,10 +1,102 @@
-# ghost-credit
+# Ghost Credit
 
-## Screenshot reader
+Ghost Credit tells a small shop owner whether a bank "credit alert" is backed by real money, before they release goods. The owner sends the alert SMS text or a screenshot of the transfer to a WhatsApp number and gets a short, fixed-wording answer.
 
-`ScreenshotReader.read(image_bytes)` turns a bank transfer screenshot into the same `ParsedAlert` that the SMS parser returns. It only reads fields. It never decides the verdict. Rules decide.
+| Owner sees | Meaning |
+|---|---|
+| ALIVE | A matching payment was found in the shop's own Paystack account. Release the goods. |
+| GHOST | The payment should be in Paystack and is not, or it was already used for an earlier check. Hold the goods. |
+| SUSPICIOUS | Only the document could be judged, and it shows red flags. Hold the goods. |
+| UNVERIFIED | Only the document could be judged, and nothing proves it either way. Check first. |
 
-- **FakeScreenshotReader** is for tests. You give it recorded JSON (for example `{"amount_kobo": 5000000, "currency": "NGN", "edit_signs": false}`) and it returns the checked fields. It also computes a perceptual hash of the image (`phash:` plus 16 hex characters) on your machine. It calls no model and no network. Recorded JSON is treated as untrusted: unknown keys are ignored and bad values become empty.
-- **VisionScreenshotReader** reads a JPEG or PNG (up to 5 MB) with Amazon Nova Lite (`amazon.nova-lite-v1:0`, us-east-1) through Bedrock Converse, with a 300 token limit and a 10 second timeout. It is on only when `SCREENSHOT_READER=vision`; the default is `fake`. Anything missing stays empty, and any error, timeout or bad reply gives an empty result, never an exception. Tests never call it.
-- Wiring a real vision model needs Ayobami's approval and a quoted cost first.
-- Screenshots are processed in memory and discarded. They are never written to disk or logs.
+Every answer except ALIVE ends with: "Check your own bank app before releasing goods."
+
+## What it does
+
+1. Reads the alert (SMS text, screenshot, or both). Screenshots are read by Amazon Nova Lite, which only copies the fields. Our code converts the amount and decides everything else.
+2. Runs the red-flag rules on the text: phone-number sender, missing balance line, odd amount, odd date, pressure to release now, "transfer request" wording, links, a payment made to an account that is not the shop's, and a session ID whose embedded time contradicts the printed time.
+3. Asks Paystack only when it can. That means the alert carries a Paystack-shaped reference (default prefix `GC-`, change it with `PAYSTACK_REF_PREFIXES`), or the person paid matches the shop's Paystack-linked account (`MERCHANT_ACCOUNT_HINTS`).
+4. Chooses the verdict by fixed rules. No AI writes or changes a verdict reply. The reply is a fixed headline, the red flags in plain English, fixed risk notes and the bank-app reminder.
+
+## Honest limits
+
+- **Only Paystack confirms money.** A screenshot or an SMS alone can never give ALIVE. Without a Paystack match the best answer is UNVERIFIED.
+- **Paystack can only see money that moved through Paystack.** A plain transfer into a normal bank account is invisible to it. For those, Ghost Credit judges the document and says so.
+- **No edit detection.** Ghost Credit does not detect edited images. It reads the words and numbers in the screenshot and applies rules to them. A well-made forgery with consistent text will look fine. The `SCREENSHOT_EDIT_SIGNS` flag exists for a future reader and is not produced today.
+- **Rules are only as good as the formats they know.** The session ID rule applies only to 30-digit IDs. Other layouts are never judged.
+- **Reference prefixes.** Paystack's own generated references may not start with `GC-`. Until a shop sets `PAYSTACK_REF_PREFIXES`, a miss on those gives SUSPICIOUS or UNVERIFIED, never GHOST.
+- Test mode only. Paystack keys must be test keys.
+
+## Architecture
+
+```
+WhatsApp (Meta Cloud API) -> Lambda Function URL -> whatsapp.py
+                                                    |
+        text -> parser.py      image -> screenshot.py (Nova Lite copies fields)
+                      \              /
+                       merge (pipeline.py) -> session_id.py (flag)
+                                                    |
+                                    routing.py: ask Paystack?
+                                       yes -> paystack.py (verify by reference or search)
+                                       no  -> document only
+                                                    |
+                          verdict.py: rules choose the verdict, fixed-text reply
+                                                    |
+        ledger.py (used payments)   lab.py (anonymised log, /lab page)   pattern network: off
+```
+
+- `parser.py`, `screenshot.py`, `routing.py`, `session_id.py`, `paystack.py`, `verdict.py` and `pipeline.py` are plain Python with type hints and tests. Money is always an integer in kobo.
+- The pattern network socket exists but only a no-op version ships. `PATTERN_NETWORK` is `off`.
+- `ai_explainer.py` is kept in the code but is not used for verdict replies.
+
+## Deploy
+
+One AWS Lambda function behind a Function URL. See [docs/deploy.md](docs/deploy.md). Copy `.env.example` to `.env`, fill in test keys, then:
+
+```powershell
+python scripts\deploy_lambda.py --dry-run
+python scripts\deploy_lambda.py
+```
+
+Settings you may need (all in `.env`, never committed): `MERCHANT_ACCOUNT_HINTS` (comma-separated last 4 digits and account-name fragments), `PAYSTACK_REF_PREFIXES` (comma-separated, default `GC-`), `SCREENSHOT_READER` (`fake` or `vision`).
+
+The Lab page at `/lab` shows the newest anonymised checks, with times like "28 Nov, 12:10 PM".
+
+## Privacy
+
+Screenshots are processed in memory and discarded. The check log keeps only the verdict, amount, bank, red-flag codes and reasons for 30 days. It never keeps message text, names, phone numbers, account digits or references. The beneficiary account is reduced to its last 4 digits at read time. Used payments are stored as a keyed hash only. See [PRIVACY.md](PRIVACY.md).
+
+## Tests
+
+```powershell
+$env:PATTERN_NETWORK = "off"
+python -m pytest
+```
+
+Everything passes with `PATTERN_NETWORK=off`. Tests use recorded or fake answers: no AI, AWS, Meta or Paystack calls.
+
+## Benchmarks
+
+### Synthetic benchmark (40 cases, offline)
+
+Run with `python tests/benchmark/benchmark_runner.py`. Paystack answers are recorded.
+
+| Category | Cases | Passed | Verdict given |
+|---|---|---|---|
+| real | 8 | 8 | ALIVE, UNVERIFIED |
+| fake | 8 | 8 | GHOST, SUSPICIOUS |
+| reused | 6 | 6 | GHOST |
+| edited wording | 6 | 6 | SUSPICIOUS |
+| transfer request | 6 | 6 | SUSPICIOUS |
+| phishing link | 6 | 6 | SUSPICIOUS |
+| **Total** | 40 | 40 | |
+
+Note: the cases were written by us, so they test rule consistency, not real-world accuracy.
+
+### Receipt benchmark (private receipts, real screenshot reader)
+
+`python scripts/run_receipt_benchmark.py <private-folder>` reads a private folder of labelled receipt images (kept outside this repo), runs each through the real reader with no Paystack key and demo merchant hints, and writes `docs/receipt-benchmark.md`. The report holds only case numbers, labels, verdicts, red-flag codes and amounts. Success means no FAKE or SUSPECTED case returns ALIVE and every amount is read correctly. The result table will be added to this README after the first run.
+
+## Pre-existing work
+
+No code was copied from any earlier project. Two rule ideas came from written descriptions of real forged receipts (the "transfer request" wording and the session ID layout). Only the written patterns and a results table were used, never images or names.

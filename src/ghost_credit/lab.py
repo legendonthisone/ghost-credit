@@ -392,6 +392,18 @@ _PAGE_JS = r"""
     return out;
   }
 
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  // Show an ISO time as "28 Nov, 12:10 PM". The clock time is read as written (Lagos).
+  function shortTime(iso) {
+    var m = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(iso));
+    if (!m) { return String(iso); }
+    var hour = parseInt(m[3], 10);
+    var suffix = hour >= 12 ? "PM" : "AM";
+    var hour12 = hour % 12 === 0 ? 12 : hour % 12;
+    return parseInt(m[2], 10) + " " + MONTHS[parseInt(m[1], 10) - 1] + ", " + hour12 + ":" + m[4] + " " + suffix;
+  }
+
   function buildCard(record, isSample) {
     var label = LABELS.indexOf(record.owner_label) >= 0 ? record.owner_label : "UNVERIFIED";
     var card = el("article", "card " + label.toLowerCase());
@@ -400,7 +412,7 @@ _PAGE_JS = r"""
     card.appendChild(head);
     var meta = [];
     if (record.claimed_bank) { meta.push(record.claimed_bank); }
-    if (record.checked_at) { meta.push(record.checked_at); }
+    if (record.checked_at) { meta.push(shortTime(record.checked_at)); }
     if (record.channel) { meta.push(record.channel); }
     if (meta.length) { card.appendChild(el("div", null, meta.join(" | "))); }
     addList(card, "Warning signs", flagSentences(record.red_flags));

@@ -42,7 +42,10 @@ def test_confirmed_gets_no_reminder() -> None:
     assert CHECK_REMINDER not in reply
 
 
-def test_failing_explainer_falls_back_to_reasons_and_notes() -> None:
-    """**Validates: Requirements 6.11**"""
-    reply = build_reply(_verdict(SUSPICIOUS), None, _Raises(), [NOTE])
-    assert reply == f"First. Second.\n{NOTE}\n{CHECK_REMINDER}"
+def test_explainer_is_ignored_so_a_failing_one_changes_nothing() -> None:
+    """The reply is fixed text; the explainer is accepted but never called."""
+    with_bad = build_reply(_verdict(SUSPICIOUS), None, _Raises(), [NOTE])
+    without = build_reply(_verdict(SUSPICIOUS), None, None, [NOTE])
+    assert with_bad == without
+    assert with_bad.endswith(f"{NOTE}\n\n{CHECK_REMINDER}")
+    assert "Red flags found:" in with_bad

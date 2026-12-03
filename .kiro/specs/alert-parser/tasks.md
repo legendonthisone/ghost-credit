@@ -201,14 +201,116 @@ Implement `parse_sms_alert(text, sender_id) -> ParsedAlert` in `src/ghost_credit
     - Ensure all tests pass, ask the user if questions arise.
     - _Requirements: 2.16, 10.12, 10.13_
 
+- [ ] 11. Amount cross-check and `parse_amount_text`
+  - [ ] 11.1 Add `_digits_agree`, `_convert_amount` and the public `parse_amount_text` in `src/ghost_credit/parser.py`
+    - Add `_digits_agree(number, kobo)`: build Written_Digits (commas removed, decimal part padded to 2 digits), ignore leading zeros, compare with the kobo digits, using integer and string work only
+    - Add `_convert_amount(number, k_suffix)`: convert with the existing integer path, run `_digits_agree` unless `k_suffix` is set, and give `(None, "odd_format")` on a mismatch
+    - Make `_classify_amount` call `_convert_amount`, so a mismatch clears `amount_kobo` and flags `AMOUNT_FORMAT_ODD`
+    - Change the marker pattern to accept no space, one space or one non-breaking space after `N`, `NGN` or `₦`
+    - Add `parse_amount_text(text)`: non-string or blank gives `(None, False)`, strip a leading marker and spaces, a non-strict or more-than-2-decimals remainder gives `(None, True)`, otherwise `_convert_amount`, and never raise
+    - _Requirements: 2.17, 2.18, 2.19, 2.20, 6.7, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.10_
+
+- [ ] 12. New red flag codes and CONTAINS_LINK
+  - [ ] 12.1 Extend `RED_FLAG_CODES` and add the link detector in `src/ghost_credit/parser.py`
+    - Append `CONTAINS_LINK` then `BENEFICIARY_NOT_MERCHANT` after `TRANSFER_REQUEST_WORDING`, so the order is `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING`, `AMOUNT_FORMAT_ODD`, `DATE_ODD`, `PRESSURE_LANGUAGE`, `SCREENSHOT_EDIT_SIGNS`, `TRANSFER_REQUEST_WORDING`, `CONTAINS_LINK`, `BENEFICIARY_NOT_MERCHANT`
+    - Add `SHORT_LINK_DOMAINS` as a named tuple next to `PRESSURE_PHRASES`
+    - Add `_has_link(text)`: case-insensitive match for `http://`, `https://`, `www.` or a short-link domain written as a domain, with no word character, `.` or `-` before it and no word character or `-` after it
+    - Wire `CONTAINS_LINK` into `parse_sms_alert` and the totality wrapper; never set `BENEFICIARY_NOT_MERCHANT`, and confirm `_collect_flags` keeps it last
+    - _Requirements: 1.7, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 13.1, 13.2, 13.3_
+
+- [ ] 13. Optional ParsedAlert fields and Session ID
+  - [ ] 13.1 Add the five Optional_Fields and `session_id` extraction in `src/ghost_credit/parser.py`
+    - Add `beneficiary_bank`, `beneficiary_name`, `beneficiary_account_last4`, `status_text` and `session_id` at the end of `ParsedAlert`, each defaulting to None, and document that `beneficiary_account_last4` holds exactly the last 4 digits
+    - Remove `Session ID` from the reference label pattern, add `_extract_session_id`, and keep the Session ID span as a date mask
+    - Set only `session_id` in `parse_sms_alert`, and carry it through the totality wrapper result
+    - _Requirements: 1.2, 3.5, 3.10, 3.11_
+
+- [ ] 14. scan_text_flags
+  - [ ] 14.1 Add `_text_rule_flags` and the public `scan_text_flags` in `src/ghost_credit/parser.py`
+    - Add `_text_rule_flags(text)` running only `TRANSFER_REQUEST_WORDING`, `PRESSURE_LANGUAGE`, `CONTAINS_LINK`, `DATE_ODD` and `AMOUNT_FORMAT_ODD`
+    - Make `parse_sms_alert` use `_text_rule_flags` for those codes, so the two share one rule code
+    - Add `scan_text_flags(text)`: non-string becomes `""`, truncate to 10,000 characters, return the codes in `RED_FLAG_CODES` order, and never raise
+    - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7_
+
+- [ ] 15. Tests for the new behaviour
+  - [ ]* 15.1 Write example tests
+    - Files `tests/test_example_amount_cross_check.py`, `tests/test_example_contains_link.py`, `tests/test_example_session_id.py` and `tests/test_example_red_flag_order.py`, synthetic data only
+    - Cover `N3,300,000` (330000000), `NGN` plus a non-breaking space plus `3,300,000.00`, a cross-check mismatch through a patched converter, `bit.ly/abc` with no scheme, `Session ID` going to `session_id` while `Ref` still sets `claimed_reference`, and the new `RED_FLAG_CODES` tail
+    - _Requirements: 10.24, 2.20, 3.10, 12.3, 13.1_
+
+  - [ ]* 15.2 Write property test for `parse_amount_text` never raising
+    - File `tests/test_prop_amount_text_total.py`, `@settings(max_examples=200)`, comment `# Feature: alert-parser, Property 11: parse_amount_text never raises`
+    - **Property 11: parse_amount_text never raises**
+    - **Validates: Requirements 14.2, 14.7, 10.18**
+
+  - [ ]* 15.3 Write property test for the amount text round trip
+    - File `tests/test_prop_amount_text_round_trip.py`, comment `# Feature: alert-parser, Property 12: Amount text round trip`
+    - **Property 12: Amount text round trip**
+    - **Validates: Requirements 14.3, 14.4, 14.8, 2.20, 10.19**
+
+  - [ ]* 15.4 Write property test for the changed-digit cross-check
+    - File `tests/test_prop_cross_check.py`, comment `# Feature: alert-parser, Property 13: A changed digit fails the cross-check`
+    - **Property 13: A changed digit fails the cross-check**
+    - **Validates: Requirements 2.17, 2.18, 6.7, 14.6, 14.9, 10.20**
+
+  - [ ]* 15.5 Write property tests for CONTAINS_LINK
+    - Files `tests/test_prop_link_scheme.py` and `tests/test_prop_no_link.py`, comments naming Properties 14 and 15
+    - **Property 14: A link scheme always gives CONTAINS_LINK**
+    - **Property 15: No link-like token, no CONTAINS_LINK**
+    - **Validates: Requirements 12.1, 12.2, 12.4, 12.8, 12.9, 10.21, 10.22**
+
+  - [ ]* 15.6 Write property test for `scan_text_flags`
+    - File `tests/test_prop_scan_text_flags.py`, comment `# Feature: alert-parser, Property 16: scan_text_flags equals the text-rule subset`
+    - **Property 16: scan_text_flags equals the text-rule subset**
+    - **Validates: Requirements 15.2, 15.3, 15.5, 15.7, 15.8, 10.23**
+
+  - [ ] 15.7 Run the full `pytest` suite and fix failures
+    - Run a single `pytest` execution from the project root with `PATTERN_NETWORK=off` and no network, and confirm all earlier tests still pass
+    - Ensure all tests pass, ask the user if questions arise.
+    - _Requirements: 10.12, 10.13_
+
+- [ ] 16. SESSION_ID_DATE_MISMATCH code and check function
+  - [ ] 16.1 Append the code and add `src/ghost_credit/session_id.py`
+    - Append `SESSION_ID_DATE_MISMATCH` as the last entry of `RED_FLAG_CODES` in `src/ghost_credit/parser.py`, after `BENEFICIARY_NOT_MERCHANT`; the parser never sets it
+    - Add `session_id_date_mismatch(session_id, printed_time) -> bool`: only a string of exactly 30 ASCII digits is checked; read `session_id[6:18]` as `yyMMddHHmmss` with year 2000 plus `yy`; flag an impossible date; no flag when `printed_time` is None; otherwise flag only when more than 5 minutes from both the printed time and the printed time minus 1 hour
+    - Pure: no network, files or clock; wrap the body so it never raises
+    - _Requirements: 1.7, 13.1, 13.3, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6_
+
+- [ ] 17. Pipeline wiring
+  - [ ] 17.1 Run the check in `run_check` in `src/ghost_credit/pipeline.py`
+    - Add `_with_session_flag(merged)`: call the function on `merged.session_id` and `merged.alert_time` and merge `SESSION_ID_DATE_MISMATCH` into `red_flags` with `_merge_flags` when True
+    - Call it after `merge_alerts` and before `decide_route`, inside the existing guard; leave the verdict engine and its reply text to the verdict-engine spec
+    - _Requirements: 16.7, 16.8_
+
+- [ ] 18. Session ID tests
+  - [ ]* 18.1 Write example tests
+    - File `tests/test_example_session_id_check.py`, made-up IDs only
+    - No flag: IDs 0 to 8 seconds from the printed time, ID time 09:39:42 against printed 10:39:31, exact match, `CR|XXX|YYY|ddMMyyHHmmss|digits`, a 26-character ID starting with letters, no session ID, and exactly 5 minutes apart
+    - Flag: month 13, and an embedded time two hours from the printed time
+    - Add a pipeline example: a merged alert with a mismatched ID and no Paystack route gives `SESSION_ID_DATE_MISMATCH` in `red_flags`
+    - _Requirements: 10.25, 10.26, 16.3, 16.5, 16.6, 16.7_
+
+  - [ ]* 18.2 Write property tests
+    - File `tests/test_prop_session_id.py`, `@settings(max_examples=200)`, comment `# Feature: alert-parser, Property 17: Session ID checks never flag a genuine or non-bank ID`
+    - A matching ID never flags; an ID 1 hour behind within 5 minutes never flags; a non-30-digit value never flags; arguments of any type never raise
+    - **Property 17: Session ID checks never flag a genuine or non-bank ID**
+    - **Validates: Requirements 16.1, 16.2, 16.9, 16.10, 16.11, 16.12, 10.27**
+
+  - [ ] 18.3 Run the full `pytest` suite and fix failures
+    - Run a single `pytest` execution from the project root with `PATTERN_NETWORK=off` and no network, and confirm all earlier tests still pass
+    - Ensure all tests pass, ask the user if questions arise.
+    - _Requirements: 10.12, 10.13_
+
 ## Notes
 
+- Tasks 16 to 18 are a later addition (`SESSION_ID_DATE_MISMATCH`). They keep tasks 1 to 15 unchanged.
 - Tasks marked with `*` are optional and can be skipped for a faster MVP. Requirement 10 expects all 5 example tests and all 8 property tests to exist, so skip them only deliberately.
 - Each test lives in its own file so the 5 examples and 8 properties can run in parallel without file conflicts.
 - The 10,000-character timing limit (Requirement 9.6) and bank matching (Requirement 3.6) have no automated test. The design uses bounded regexes with no nested quantifiers.
 - All parser tasks edit `src/ghost_credit/parser.py`, so they run in separate waves.
 - Task 9 is an addition made after the original build. The earlier limit of 8 tasks applied to the original build only.
 - Task 10 is an addition (a bug fix for amounts read from account numbers). It keeps tasks 1 to 9 and their numbers unchanged.
+- Tasks 11 to 15 are a later addition (amount cross-check, `CONTAINS_LINK`, `BENEFICIARY_NOT_MERCHANT`, Optional_Fields, `scan_text_flags`). They keep tasks 1 to 10 unchanged. The screenshot reader fills the beneficiary and status fields in its own spec.
 
 ## Task Dependency Graph
 
@@ -232,7 +334,17 @@ Implement `parse_sms_alert(text, sender_id) -> ParsedAlert` in `src/ghost_credit
     { "id": 14, "tasks": ["9.4"] },
     { "id": 15, "tasks": ["10.1"] },
     { "id": 16, "tasks": ["10.2", "10.3"] },
-    { "id": 17, "tasks": ["10.4"] }
+    { "id": 17, "tasks": ["10.4"] },
+    { "id": 18, "tasks": ["11.1"] },
+    { "id": 19, "tasks": ["12.1"] },
+    { "id": 20, "tasks": ["13.1"] },
+    { "id": 21, "tasks": ["14.1"] },
+    { "id": 22, "tasks": ["15.1", "15.2", "15.3", "15.4", "15.5", "15.6"] },
+    { "id": 23, "tasks": ["15.7"] },
+    { "id": 24, "tasks": ["16.1"] },
+    { "id": 25, "tasks": ["17.1"] },
+    { "id": 26, "tasks": ["18.1", "18.2"] },
+    { "id": 27, "tasks": ["18.3"] }
   ]
 }
 ```

@@ -62,6 +62,5 @@ def test_reports_follow_verdict(text, image, now, image_alert, paystack, lookup)
         assert signals is network.lookups[0]
         assert signals.check_id == result.check_id
         assert verdict.owner_outcome == "unknown"
-        assert log.index("explain") < log.index("safe_report")
     else:
         assert report.call_count == 0

@@ -37,7 +37,8 @@ def test_hostile_response_keeps_only_valid_allowlisted_fields() -> None:
     assert alert.available_balance_kobo is None
     assert alert.claimed_reference is None
     assert alert.sender_id is None
-    assert alert.red_flags == ["SCREENSHOT_EDIT_SIGNS"]
+    # Flags come only from our own text rules (the bad time) and the edit mark.
+    assert alert.red_flags == ["DATE_ODD", "SCREENSHOT_EDIT_SIGNS"]
     assert alert.screenshot_phash == PHASH
 
 

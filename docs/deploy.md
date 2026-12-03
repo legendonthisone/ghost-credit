@@ -45,6 +45,8 @@ One Lambda function called `ghost-credit` (Python 3.12, 256 MB, 30 seconds) behi
    | `EXPLAINER` | `template` (free). Leave empty to use `template`. |
    | `SCREENSHOT_READER` | `fake` (free, the default) or `vision`. `vision` reads screenshots with Amazon Nova Lite, which costs a small amount per image. Leave empty to use `fake`. |
    | `MERCHANT_CATEGORY` | For example `spa`. Leave empty to use `other`. |
+   | `MERCHANT_ACCOUNT_HINTS` | Comma-separated last 4 digits and account-name fragments of the shop's Paystack-linked account, for example `1234,my shop`. A receipt paid to a different account is flagged. Leave empty to turn this check off. |
+   | `PAYSTACK_REF_PREFIXES` | Comma-separated reference prefixes that mark a Paystack payment. Leave empty to use `GC-`. |
    | `LEDGER_HMAC_KEY` | A long random value you invent (at least 32 random characters). See the notes below. |
    | `USED_REFS_TABLE` | Leave empty to use `ghost-credit-used-refs`. |
    | `PATTERN_NETWORK` | Leave empty. The script always sets it to `off`. |

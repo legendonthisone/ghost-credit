@@ -60,7 +60,7 @@ def test_call_order_is_read_paystack_lookup_reply_report() -> None:
         explainer=TextExplainer(log=log),
     )
     assert wait_for_report(network)
-    assert log == ["read", "paystack", "lookup", "explain", "report"]
+    assert log == ["read", "paystack", "lookup", "report"]
 
 
 def test_dependency_that_raises_reaches_the_fallback(monkeypatch) -> None:

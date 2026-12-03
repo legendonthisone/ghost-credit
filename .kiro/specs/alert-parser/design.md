@@ -2,7 +2,7 @@
 
 ## Overview
 
-`parse_sms_alert(text, sender_id) -> ParsedAlert` in `src/ghost_credit/parser.py` is a pure, total function. It reads a bank credit alert SMS and its sender header, extracts labelled fields, and reports the red flags that text and sender can show: `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING`, `AMOUNT_FORMAT_ODD`, `DATE_ODD`, `PRESSURE_LANGUAGE` and `TRANSFER_REQUEST_WORDING`. (`SCREENSHOT_EDIT_SIGNS` is in `RED_FLAG_CODES` but needs an image, so this parser never sets it.) It does not choose the verdict (the Rules_Engine does, per `.kiro/steering/payments-nigeria.md`), and it makes no AI, network or file calls.
+`parse_sms_alert(text, sender_id) -> ParsedAlert` in `src/ghost_credit/parser.py` is a pure, total function. It reads a bank credit alert SMS and its sender header, extracts labelled fields, and reports the red flags that text and sender can show: `SENDER_ID_MISMATCH`, `BALANCE_LINE_MISSING`, `AMOUNT_FORMAT_ODD`, `DATE_ODD`, `PRESSURE_LANGUAGE`, `TRANSFER_REQUEST_WORDING` and `CONTAINS_LINK`. (`SCREENSHOT_EDIT_SIGNS` needs an image and `BENEFICIARY_NOT_MERCHANT` is set by the check pipeline. Both are in `RED_FLAG_CODES`, so merged flag lists keep one order, but this parser never sets them. `SESSION_ID_DATE_MISMATCH`, the last code, is set by the pipeline from the pure `session_id_date_mismatch` function in `src/ghost_credit/session_id.py`, and this parser never sets it either.) Two public helpers sit beside it: `parse_amount_text` (shared with the screenshot reader) and `scan_text_flags` (text rules only). It does not choose the verdict (the Rules_Engine does, per `.kiro/steering/payments-nigeria.md`), and it makes no AI, network or file calls.
 
 Output fields feed the `signals` object in `docs/pattern-network-contract.md`: `amount_kobo`, `currency`, `claimed_bank`, `sender_id`, `claimed_reference` and `red_flags` map by name. Money is an integer in kobo (contract rule 6).
 
@@ -17,6 +17,8 @@ Output fields feed the `signals` object in `docs/pattern-network-contract.md`: `
 | Account, reference and balance spans are also masked before date-shape detection. | Stops `Ref: 0000-13/26` or a masked account from being read as an odd date. |
 | Every regex is written without nested or overlapping quantifiers and runs on a bounded input. | Requirement 9.6 (10,000 characters in 1 second) and no catastrophic backtracking. |
 | The function body is wrapped so that any unexpected internal error returns a ParsedAlert built so far instead of raising. | Requirement 9.3 and 9.4 promise totality. The wrapper is a last resort and tests must still treat an internal exception as a bug to fix. |
+| One function, `_text_rule_flags(text)`, runs the five text rules. Both `parse_sms_alert` and `scan_text_flags` call it. | Requirement 15.5. Sharing the code makes the "scan equals the text subset" property true by construction and keeps the two from drifting. |
+| `parse_amount_text` and the SMS amount scan share `_convert_amount(number)`, which converts to kobo and runs the Amount_Cross_Check. | Requirement 14.10. The screenshot reader and the SMS parser read amounts the same way. |
 | Text longer than 10,000 characters is truncated to 10,000 before parsing. | Requirement 1.1 only covers up to 10,000, and this bounds run time. Truncation is documented in the docstring. |
 
 ## Architecture
@@ -63,7 +65,8 @@ All in `src/ghost_credit/parser.py`, with `src/ghost_credit/__init__.py` present
 RED_FLAG_CODES = (
     "SENDER_ID_MISMATCH", "BALANCE_LINE_MISSING", "AMOUNT_FORMAT_ODD",
     "DATE_ODD", "PRESSURE_LANGUAGE", "SCREENSHOT_EDIT_SIGNS",
-    "TRANSFER_REQUEST_WORDING",
+    "TRANSFER_REQUEST_WORDING", "CONTAINS_LINK", "BENEFICIARY_NOT_MERCHANT",
+    "SESSION_ID_DATE_MISMATCH",
 )
 
 @dataclass(frozen=True)
@@ -78,16 +81,24 @@ class ParsedAlert:
     available_balance_kobo: int | None
     claimed_reference: str | None
     red_flags: list[str]             # default empty list, unique, subset of RED_FLAG_CODES
+    beneficiary_bank: str | None = None          # Optional_Fields, added last, all default None
+    beneficiary_name: str | None = None
+    beneficiary_account_last4: str | None = None  # exactly 4 digits, never more
+    status_text: str | None = None
+    session_id: str | None = None
 
 def parse_sms_alert(text: str, sender_id: str | None) -> ParsedAlert: ...
+def parse_amount_text(text: object) -> tuple[int | None, bool]: ...
+def scan_text_flags(text: object) -> list[str]: ...
 ```
 
-`frozen=True` gives value equality (Requirement 9.5) and prevents callers changing a shared result. `red_flags` uses `field(default_factory=list)`.
+`frozen=True` gives value equality (Requirement 9.5) and prevents callers changing a shared result. `red_flags` uses `field(default_factory=list)`. The Optional_Fields come after `red_flags`, so existing positional and keyword uses keep working. SMS parsing sets only `session_id`. The screenshot reader fills `beneficiary_bank`, `beneficiary_name`, `beneficiary_account_last4` (it must pass the last 4 digits only) and `status_text`.
 
 ### Module-level named lists
 
 - `PRESSURE_PHRASES`: tuple of lower-case phrases, for example `"release now"`, `"before the owner"`, `"send the goods now"`, `"i am in a hurry"`, `"don't wait"`, `"no time"`. The starting list is a judgement call and is one place to edit.
 - `TRANSFER_REQUEST_PHRASES`: tuple of lower-case phrases that say a transfer was requested, kept in one place like `PRESSURE_PHRASES`. The starting list is `"transfer request successful"` and `"transfer request has been"`. Two further module constants hold the proximity rule: `_REQUEST_WORDS = "request successful"`, `_TRANSFER_WORD = "transfer"` and `_NEAR_LIMIT = 40`.
+- `SHORT_LINK_DOMAINS`: tuple of lower-case short-link domains: `bit.ly`, `tinyurl.com`, `t.co`, `cutt.ly`, `rb.gy`, `is.gd`, `goo.gl`, `ow.ly`, `shorturl.at`, `tiny.cc`, `lnkd.in`. One place to edit.
 - `KNOWN_BANKS`: tuple of `(canonical_name, (aliases...))` holding the 19 Nigerian banks listed in `parser.py` and no others, for example `("GTBank", ("gtbank", "gtb", "guaranty trust"))`, `("Access Bank", ("access bank", "accessbank"))`, `("Zenith Bank", ...)`, `("UBA", ...)`, `("First Bank", ("first bank", "firstbank"))`, `("Opay", ...)`, `("Kuda", ...)`, `("Moniepoint", ...)`, `("Palmpay", ...)`, `("Wema Bank", ...)`, `("Sterling Bank", ...)`, `("Fidelity Bank", ...)`, `("Stanbic IBTC", ...)`. Aliases match on word boundaries, so `gtb` does not match inside another word. When several banks match, the one whose match starts earliest in the text wins, and the sender_id is searched only if the text has none.
 - `DATE_FORMATS`: the Recognised_Date_Formats as compiled patterns plus a builder for each.
 
@@ -103,7 +114,14 @@ def parse_sms_alert(text: str, sender_id: str | None) -> ParsedAlert: ...
 | `_amount_words_kobo(text)` | Parses a small English-words grammar (units, teens, tens, hundred, thousand, million) followed by `naira`, with optional `kobo`. Returns kobo or None. | 6.4 |
 | `_extract_account(text)` | `\b\d{3,4}\*{1,6}\d{3,4}\b`, returned as written. | 3.1 |
 | `_extract_narration(text)` | Label (`Narration`, `Description`, `Desc`, `Remarks`) then `:` or whitespace, then text to end of line, stripped and cut to 200 characters. | 3.2 |
-| `_extract_reference(text)` | Label (`Ref No`, `Ref`, `Reference`, `Session ID`) then optional `:` and `[A-Za-z0-9/-]{4,50}`. Longer labels are tried first so `Ref No` is not read as `Ref` plus `No`. | 3.5 |
+| `_extract_reference(text)` | Label (`Ref No`, `Ref`, `Reference`) then optional `:` and `[A-Za-z0-9/-]{4,50}`. Longer labels are tried first so `Ref No` is not read as `Ref` plus `No`. `Session ID` is no longer a reference label. | 3.5 |
+| `_extract_session_id(text)` | Label `Session ID` (any case, optional space between the words) then optional `:` and `[A-Za-z0-9/-]{4,50}`. Sets `session_id` only. Its span is also a date mask, as the reference span is. | 3.10 |
+| `_digits_agree(number, kobo)` | Amount_Cross_Check. Builds Written_Digits from the written number (commas removed, decimal part padded to 2 digits), strips leading zeros, and compares them with `str(kobo)` (also stripped, `"0"` for zero). Integer and string work only. | 2.17, 2.18 |
+| `_convert_amount(number, k_suffix)` | Converts to kobo through the existing integer path, then runs `_digits_agree` unless `k_suffix` is set. Returns `(kobo, status)` where a failed check gives `(None, "odd_format")`. Used by `_classify_amount` and `parse_amount_text`. | 2.17–2.19, 14.10 |
+| `parse_amount_text(text)` | Public. Non-string or blank (after removing spaces and non-breaking spaces) gives `(None, False)`. Strips a leading `NGN`, `N` or `₦` (any case) and surrounding spaces. A remainder that fails `_STRICT_NUMBER_RE` or has more than 2 decimals gives `(None, True)`. Otherwise `_convert_amount`, giving `(kobo, False)` or `(None, True)`. No `k` form. Wrapped so it never raises. | 14.x |
+| `_has_link(text)` | Detector for `CONTAINS_LINK`. Lower-cases the text, then matches `http://`, `https://`, `www.` or a `SHORT_LINK_DOMAINS` name as a domain: `(?<![\w.-])(?:bit\.ly\|...)(?![\w-])` built with `re.escape`, followed by an optional path. | 12.x |
+| `_text_rule_flags(text)` | Runs `_has_transfer_request`, `_has_pressure`, `_has_link`, the date scan (`DATE_ODD`) and the amount scan (`AMOUNT_FORMAT_ODD`), and returns a set of codes. Used by `parse_sms_alert` and `scan_text_flags`. | 15.2, 15.5 |
+| `scan_text_flags(text)` | Public. Non-string becomes `""`, truncates to 10,000 characters, calls `_text_rule_flags`, returns `_collect_flags(...)`. Wrapped so it never raises. | 15.x |
 | `_extract_bank(text, sender_id)` | Searches `KNOWN_BANKS`. | 3.6 |
 | `_scan_dates(text, masked_spans)` | Finds Recognised_Date_Formats dates (each with an optional Recognised_Time) and Unrecognised_Date_Shapes, skips matches that overlap `masked_spans` (balance, account and reference spans), validates the rest, and returns `(alert_time | None, date_odd: bool)`. | 3.3, 7.x |
 | `_has_pressure(text)` | Replaces curly quotes with straight ones (so `don’t wait` matches `don't wait`), lower-cases, collapses whitespace runs to one space, then checks each phrase with word-boundary lookarounds. | 8.x |
@@ -127,6 +145,12 @@ def parse_sms_alert(text: str, sender_id: str | None) -> ParsedAlert: ...
 - A new `_AMOUNT_LABEL_RE` (`(?<![A-Za-z])(?:amt|amount)(?![A-Za-z])\s*:?\s*(?P<tok>\d[\d.,]*)(?P<k>[kK](?![A-Za-z]))?`, case-insensitive) finds a labelled number with no Currency_Marker. When a marker sits between label and number (`Amt: NGN 45,000.00`), the existing `_MARKER_AMOUNT_RE` finds it, and the label pattern does not match because a letter follows the label. A labelled match that overlaps a marker candidate is dropped. A labelled number has `has_marker` False, so `currency` stays None.
 - Ranking in `_extract_amount`: candidates from the marker pattern and the label pattern are Preferred_Amounts. The first Preferred_Amount by text position decides `amount_kobo`. The CR form decides only when there is no Preferred_Amount. This is a change from the old rule of "first candidate of any kind", and it only matters when a CR-form number appears before a marker or labelled amount. The `any_odd` flag still looks at every non-masked candidate.
 - The masked account is still returned unchanged in `account_masked` and is still used as a date mask. Masking for amounts changes only the amount path.
+
+**Amount cross-check.** After a marker-form, CR-form or labelled amount passes the strict grammar and is converted to kobo, `_convert_amount` compares the digits written in the text with the converted value. Example: `N3,300,000.00` gives Written_Digits `330000000`, and the kobo value is `330000000`, so they agree. `N3,300,000` pads to `330000000` and agrees too. A leading zero such as `N03,300` is ignored on both sides. A mismatch sets `amount_kobo` to None for that amount and flags `AMOUNT_FORMAT_ODD` (status `odd_format`, so the existing "any odd candidate flags" rule applies). The `k` suffix form is exempt because its digits do not equal the kobo digits. The marker pattern becomes `(?:NGN|\u20a6|N)[ \u00a0]?`, and the loose-token pattern stays unchanged, so `NGN3,300,000`, `NGN 3,300,000.00` and a non-breaking space after the marker all reach the check. Because the conversion is deterministic, the check guards against a conversion bug and against odd digit characters; the property test drives it by changing one digit before the comparison.
+
+**Link detection.** `_has_link` runs on the lower-cased text with whole-token rules. `http://`, `https://` and `www.` match anywhere. A short-link domain matches when no word character, `.` or `-` comes directly before it and no word character or `-` comes directly after the domain name, so `bit.ly/abc` and `BIT.LY` match while `habit.ly` and `ot.co` do not. The path part is optional and needs no pattern, because the domain match is enough. The scan is linear.
+
+**Session ID.** `_REFERENCE_RE` loses `session id` from its label group. A new `_SESSION_RE` has the same shape with only the `session[ \t]*id` label. The Session ID span still masks dates, as before.
 
 **Odd amount checks** (applied to each digit-bearing amount token after the marker or before `CR`):
 
@@ -179,6 +203,11 @@ classDiagram
         int|None available_balance_kobo
         str|None claimed_reference
         list~str~ red_flags
+        str|None beneficiary_bank
+        str|None beneficiary_name
+        str|None beneficiary_account_last4
+        str|None status_text
+        str|None session_id
     }
 ```
 
@@ -190,14 +219,15 @@ Internal, not exported:
 Invariants:
 
 - `currency` is `"NGN"` only when the chosen amount had a Currency_Marker, otherwise None.
-- `red_flags` contains no duplicates and only values from `RED_FLAG_CODES`, in that tuple's order.
+- `red_flags` contains no duplicates and only values from `RED_FLAG_CODES`, in that tuple's order. The parser never emits `SCREENSHOT_EDIT_SIGNS`, `BENEFICIARY_NOT_MERCHANT` or `SESSION_ID_DATE_MISMATCH`, and the flag collector keeps all three if a caller passes them.
+- `beneficiary_account_last4` is None or exactly 4 digits. SMS parsing leaves all Optional_Fields None except `session_id`.
 - `amount_kobo` and `available_balance_kobo` are non-negative integers or None.
 
 ## Correctness Properties
 
 *A property is a characteristic or behavior that should hold true across all valid executions of a system-essentially, a formal statement about what the system should do. Properties serve as the bridge between human-readable specifications and machine-verifiable correctness guarantees.*
 
-Reflection on redundancy: the prework found about 30 testable criteria. Totality (1.1, 9.3, 9.4), unchanged `sender_id` (1.5), unique known flags (1.6) and determinism (9.5) all assert facts about the output of one call over arbitrary input, so they merge into one property. SENDER_ID_MISMATCH criteria 4.1, 4.5 and 4.6 merge into one property. Amount criteria 2.1 to 2.4, 2.6, 2.10 and 6.5 merge into the round-trip property. Requirement 10 requires at least one Hypothesis test for each of the nine properties below (see Testing Strategy). Property 9 is an addition for Requirement 11 and keeps the numbers of Properties 1 to 8.
+Reflection on redundancy: the prework found about 30 testable criteria. Totality (1.1, 9.3, 9.4), unchanged `sender_id` (1.5), unique known flags (1.6) and determinism (9.5) all assert facts about the output of one call over arbitrary input, so they merge into one property. SENDER_ID_MISMATCH criteria 4.1, 4.5 and 4.6 merge into one property. Amount criteria 2.1 to 2.4, 2.6, 2.10 and 6.5 merge into the round-trip property. Requirement 10 requires at least one Hypothesis test for each of the properties below (see Testing Strategy). Property 9 is an addition for Requirement 11, Property 10 for the amount fix, and Properties 11 to 16 for Requirements 12, 14 and 15. Existing numbers do not change.
 
 ### Property 1: Amount round trip
 
@@ -258,6 +288,62 @@ Reflection on redundancy: the prework found about 30 testable criteria. Totality
 *For any* Account_Label (`Acct`, `A/C` or `Account`, in any letter case, with an optional colon), *for any* masked account made of digits around 1 to 6 asterisks, and *for any* alert text with a Supported_Amount_Format amount, placing the account line before the amount text gives the same `amount_kobo` as the same text without the account line.
 
 **Validates: Requirements 2.11, 2.14, 2.15, 10.17**
+
+### Property 11: parse_amount_text never raises
+
+*For any* value (strings of any content, `None`, numbers, bytes, lists), `parse_amount_text` returns a pair of `int | None` and `bool` without raising. Blank and non-string input gives `(None, False)`.
+
+**Validates: Requirements 14.1, 14.2, 14.7, 10.18**
+
+### Property 12: Amount text round trip
+
+*For any* kobo value from 1 to 10,000,000,000,000, written with comma grouping, an optional marker (`N`, `NGN`, `₦`, with no space, one space or one non-breaking space) and an optional `.00` (or the exact two decimal digits), `parse_amount_text` returns `(kobo, False)`.
+
+**Validates: Requirements 14.3, 14.4, 14.8, 2.20, 10.19**
+
+### Property 13: A changed digit fails the cross-check
+
+*For any* written number and *for any* single changed digit in the Written_Digits (or in the kobo value it is compared with), `_digits_agree` is False, and `_convert_amount` gives `(None, "odd_format")`, so `parse_amount_text` gives `(None, True)` and an SMS amount gives `amount_kobo` None with `AMOUNT_FORMAT_ODD`.
+
+**Validates: Requirements 2.17, 2.18, 6.7, 14.6, 14.9, 10.20**
+
+### Property 14: A link scheme always gives CONTAINS_LINK
+
+*For any* text with `http://`, `https://` or `www.` inserted in any letter case at any position, `CONTAINS_LINK` is in `red_flags`.
+
+**Validates: Requirements 12.1, 12.2, 12.8, 10.21**
+
+### Property 15: No link-like token, no CONTAINS_LINK
+
+*For any* text built from words that contain none of `http`, `www`, a `.` followed by a letter, or a short-link domain, `CONTAINS_LINK` is absent.
+
+**Validates: Requirements 12.4, 12.9, 10.22**
+
+### Property 16: scan_text_flags equals the text-rule subset
+
+*For any* text and sender_id, `scan_text_flags(text)` equals `[c for c in parse_sms_alert(text, sender_id).red_flags if c in TEXT_RULE_CODES]`, where `TEXT_RULE_CODES` is `TRANSFER_REQUEST_WORDING`, `PRESSURE_LANGUAGE`, `CONTAINS_LINK`, `DATE_ODD` and `AMOUNT_FORMAT_ODD`. The result is unique, in `RED_FLAG_CODES` order, and never raises.
+
+**Validates: Requirements 15.2, 15.3, 15.5, 15.7, 15.8, 10.23**
+
+### Property 17: Session ID checks never flag a genuine or non-bank ID
+
+*For any* Bank_Session_ID whose Embedded_Time equals the Printed_Time, or is the Printed_Time minus 1 hour plus or minus at most 5 minutes, `session_id_date_mismatch` is False. *For any* value that is not a 30-digit ASCII string, it is False. *For any* arguments of any type, it returns a bool and never raises.
+
+**Validates: Requirements 16.1, 16.2, 16.9, 16.10, 16.11, 16.12, 10.27**
+
+## Session ID check
+
+`src/ghost_credit/session_id.py` holds `session_id_date_mismatch(session_id: object, printed_time: object) -> bool`. It imports only `re` and `datetime`, and reads no clock, file or network.
+
+1. Guard: `isinstance(session_id, str)` and `re.fullmatch(r"[0-9]{30}", session_id)` (with `re.ASCII`, so other Unicode digits fail). Otherwise return False.
+2. Take `session_id[6:18]` as `yyMMddHHmmss` and build `datetime(2000 + yy, MM, dd, HH, mm, ss)` in `try/except ValueError`. A failure returns True (rule a).
+3. If `printed_time` is not a naive `datetime`, return False (rule b; a non-datetime value is treated like None so the function stays total).
+4. Return True only when `abs(embedded - printed) > 5 min` and `abs(embedded - (printed - 1 h)) > 5 min` (rule c). Exactly 5 minutes does not flag. Both gaps use `timedelta`, so no float work.
+5. The whole body sits in `try/except Exception` returning False, so the function never raises.
+
+**Pipeline wiring.** In `run_check` in `pipeline.py`, directly after `merge_alerts` and before `decide_route`, a small helper `_with_session_flag(merged)` calls the function on `merged.session_id` and `merged.alert_time` and, when True, merges `SESSION_ID_DATE_MISMATCH` into `merged.red_flags` with `_merge_flags`. It sits inside the existing totality guard. The verdict engine is unchanged: the flag changes a verdict only through the existing rule (any red flag with no Paystack route gives SUSPICIOUS). The verdict engine owns the reply line "The session ID in the receipt does not match the date and time shown." and a separate spec change adds it.
+
+**Tests.** Example tests use made-up IDs: bank-coded 30-digit IDs 0 to 8 seconds from the printed time; Embedded_Time 09:39:42 against Printed_Time 10:39:31; an exact match; `CR|XXX|YYY|ddMMyyHHmmss|digits`; a 26-character ID starting with letters; and None. None flag. Month 13, and an Embedded_Time two hours from the Printed_Time, do flag. Properties use `st.datetimes` for the printed time, an offset in seconds (0, or -3600 plus or minus 300) for the embedded time, `st.text()` and `st.integers()` filtered to non-30-digit values, and `st.from_type`-style mixed arguments for the never-raises test.
 
 ## Error Handling
 
@@ -321,6 +407,19 @@ Synthetic alerts use invented banks' common sender names and masked accounts lik
 
 Example test: `parse_sms_alert("Acct:012****789 CR Amt: NGN 45,000.00", "GTBank")` gives `amount_kobo == 4500000`.
 
+**Cross-check, link, shared-helper tests (Requirements 2.17 to 2.20, 3.10, 12 to 15):**
+
+| Test | Property | Generator |
+|---|---|---|
+| `test_parse_amount_text_never_raises` | 11 | `st.one_of(st.text(), st.none(), st.integers(), st.binary(), st.lists(st.text()))`. |
+| `test_amount_text_round_trip` | 12 | `st.integers(1, 10**13)`, a marker from `["", "N", "NGN", "₦"]`, a gap from `["", " ", "\u00a0"]`, and optional `.00`. Grouping is built with `f"{n:,}"` on the naira part. |
+| `test_changed_digit_fails_cross_check` | 13 | A written number plus a position and a different digit. The test changes one digit of the Written_Digits or of the kobo string passed to `_digits_agree`, then checks `_convert_amount` and `parse_amount_text` through a monkeypatched converter that returns the altered kobo. |
+| `test_link_scheme_gives_flag` | 14 | `st.text(max_size=300)` split at a random index, with `http://`, `https://` or `www.` inserted in random letter case. |
+| `test_no_link_token_no_flag` | 15 | Words from `st.text(alphabet=string.ascii_letters + " ", max_size=200)`, filtered with `assume` to drop `http`, `www` and any short-link domain without its dot, so no dot-and-letter token can appear. |
+| `test_scan_text_flags_matches_parser` | 16 | `st.text(max_size=1000)` mixed with fragments from phrase, link, date and amount lists, and `st.none() \| st.text(max_size=100)` for sender_id. |
+
+Example tests: `N3,300,000` gives 330000000; `NGN\u00a03,300,000.00` gives 330000000 with no flag; a patched converter mismatch gives `amount_kobo` None and `AMOUNT_FORMAT_ODD`; `Pay at bit.ly/abc` gives `CONTAINS_LINK` with no scheme; `Session ID: 0123456789ab` sets `session_id` and leaves `claimed_reference` None, while `Ref: ABCD1234` still sets `claimed_reference`; `RED_FLAG_CODES[-2:]` is `("CONTAINS_LINK", "BENEFICIARY_NOT_MERCHANT")` and `_collect_flags` keeps `BENEFICIARY_NOT_MERCHANT` last.
+
 **Other checks (not pytest tests):**
 
 - Requirement 9.1 and 9.2 (no network, files or AI): a code review item. `parser.py` imports only `re`, `dataclasses`, `datetime` and `calendar`.
@@ -343,3 +442,7 @@ Example test: `parse_sms_alert("Acct:012****789 CR Amt: NGN 45,000.00", "GTBank"
 Addition after the original build (outside the 8-task limit): task 9 adds the `TRANSFER_REQUEST_WORDING` detector, its three example tests, Property 9 and a final full run.
 
 Second addition: task 10 adds the amount fix (Account_Token masking and Preferred_Amount ranking), its example test, Property 10 and a final full run.
+
+Third addition: tasks 11 to 15 add the amount cross-check and `parse_amount_text` (11), the new red flag codes and `CONTAINS_LINK` (12), the Optional_Fields and `session_id` (13), `scan_text_flags` with the shared `_text_rule_flags` (14), then the example tests, Properties 11 to 16 and a final full run (15).
+
+Fourth addition: tasks 16 to 18 add `SESSION_ID_DATE_MISMATCH` and `session_id.py` (16), the pipeline wiring (17), and the tests for Property 17 with a final full run (18).

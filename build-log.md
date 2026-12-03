@@ -165,3 +165,23 @@ Credits used today
 - 
 Next
 - Ayobami approves the Nova Lite cost, then run the deploy and set SCREENSHOT_READER=vision in .env to switch it on.
+
+## Day 7, Sunday freeze (Sun 29 Nov)
+What I did
+- Updated the alert-parser, screenshot-reader, verdict-engine and check-pipeline specs first, then built the changes.
+- Amounts: one shared parse_amount_text handles N3,300,000 / N3,300,000.00 / NGN3,300,000 for SMS and screenshots. The vision model copies the text and our code converts it. If the digits and the converted kobo disagree, the amount is None and AMOUNT_FORMAT_ODD is added.
+- Vision reader also returns beneficiary bank, name, account (last 4 digits only), status line, remark and session ID. All text red-flag rules now run on screenshot text too.
+- New routing module: Paystack is asked only for a Paystack-shaped reference (default prefix GC-, env PAYSTACK_REF_PREFIXES) or when the beneficiary matches MERCHANT_ACCOUNT_HINTS. A beneficiary that does not match adds BENEFICIARY_NOT_MERCHANT. A reference that is not Paystack-shaped is never sent to Paystack and can never give GHOST unless the used-payment ledger matched.
+- Replies are fixed text only (headline, red flags in plain English, fixed risk notes, bank-app reminder). CONFIRMED is one fixed sentence. The AI explainer stays in the code but is out of the reply path.
+- New red flags CONTAINS_LINK, BENEFICIARY_NOT_MERCHANT and SESSION_ID_DATE_MISMATCH (pure function, only for 30-digit IDs, 5 minute tolerance, also accepts an ID 1 hour behind).
+- Image with no payment details gets a fixed "I couldn't read payment details" reply.
+- 40-case offline synthetic benchmark (tests/benchmark) and scripts/run_receipt_benchmark.py (not run; Ayobami runs it).
+- /lab shows times like "28 Nov, 12:10 PM". README rewritten. docs/kiro-writeup.md added.
+- 691 tests passing (up from 653).
+Kiro features used today
+- Specs: updated alert-parser, screenshot-reader, verdict-engine, check-pipeline.
+- Property-based tests with Hypothesis for routing, replies, amounts and the session ID rule.
+Credits used today
+- See the Kiro meter.
+Next
+- Run the receipt benchmark, add its table to the README, deploy.

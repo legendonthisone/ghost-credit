@@ -79,14 +79,21 @@ FLAG_REASONS = {
     "SENDER_ID_MISMATCH": "The message came from a phone number, not from a bank.",
     "BALANCE_LINE_MISSING": "The alert has no available balance line, which banks normally include.",
     "AMOUNT_FORMAT_ODD": "The amount is written in a strange way.",
-    "DATE_ODD": "The date or time on the alert looks wrong.",
+    "DATE_ODD": "The date on the alert looks wrong.",
     "PRESSURE_LANGUAGE": "The message pushes you to release goods before you can check.",
     "SCREENSHOT_EDIT_SIGNS": "The screenshot shows signs it may have been edited.",
     "TRANSFER_REQUEST_WORDING": "The message says a transfer was requested, not received.",
+    "CONTAINS_LINK": "The message has a link in it.",
+    "BENEFICIARY_NOT_MERCHANT": "The payment was made to an account that is not yours.",
+    "SESSION_ID_DATE_MISMATCH": "The session ID in the receipt does not match the date shown.",
 }
 
 NOTE_WEEKEND = "Sent late on a Friday or at the weekend, a common time for fake alerts."
 NOTE_LARGE = "Large amount. Take extra care before releasing goods."
+NOTE_LINK = "Do not click any link in this message."
+CONFIRMED_REPLY = "Paystack confirms the money is in. You can release the goods."
+FLAGS_HEADING = "Red flags found:"
+NO_FLAGS_LINE = "No red flags found in the document."
 NOTE_COLLECT = (
     "Someone is coming to collect at once. "
     "Do not release goods until the money shows in your bank app."
@@ -262,6 +269,8 @@ def risk_notes(
             notes.append(NOTE_LARGE)
         if _mentions_collection(alert_text):
             notes.append(NOTE_COLLECT)
+        if "CONTAINS_LINK" in _flags_of(parsed):
+            notes.append(NOTE_LINK)
         return notes
     except Exception:  # noqa: BLE001 - a failed note must never block the reply
         return []
@@ -367,47 +376,59 @@ class TemplateExplainer(Explainer):
 # --- Reply builder --------------------------------------------------------
 
 
-def _fallback_text(verdict: object, notes: list[str]) -> str:
-    """Reasons joined with one space, then each note on its own line."""
-    reasons = getattr(verdict, "reasons", None)
-    good = [r for r in reasons if isinstance(r, str)] if isinstance(reasons, list) else []
-    parts = []
-    if good:
-        parts.append(" ".join(good))
-    parts.extend(notes)
-    return "\n".join(parts)
+def _flag_lines(parsed: object) -> list[str]:
+    """Plain-English line for each red flag on the alert, in the alert's order."""
+    flags = getattr(parsed, "red_flags", None)
+    if not isinstance(flags, list):
+        return []
+    seen: list[str] = []
+    for flag in flags:
+        line = _flag_reason(flag)
+        if line not in seen:
+            seen.append(line)
+    return seen
+
+
+def _reply_code(verdict: object) -> object:
+    """The verdict code, or None if it cannot be read."""
+    try:
+        return getattr(verdict, "code", None)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def build_reply(
     verdict: Verdict,
     parsed: ParsedAlert | None,
-    explainer: Explainer,
+    explainer: Explainer | None = None,
     risk_notes: list[str] | None = None,
 ) -> str:
-    """Ask the Explainer for text, fall back to the reasons, and add the reminder.
+    """Build the owner's reply from fixed text only. Never raises.
 
-    Never raises. The reminder is added for every code except CONFIRMED, once.
+    Why: a verdict reply must be the same every time and must never carry
+    words an AI made up. ``explainer`` is accepted so old callers still work,
+    but it is not used. Layout: a fixed headline, "Red flags found:" with each
+    flag in plain English (or the no-flags line), the fixed risk notes, then
+    the bank-app reminder. CONFIRMED is one fixed sentence.
     """
     try:
-        code = getattr(verdict, "code", None)
-    except Exception:  # noqa: BLE001
-        code = None
-    try:
+        code = _reply_code(verdict)
+        if code == CONFIRMED:
+            return CONFIRMED_REPLY
+        headline = _HEADLINES.get(code, _HEADLINES[UNVERIFIED])
+        reasons = getattr(verdict, "reasons", None)
+        if code == NOT_FOUND and isinstance(reasons, list) and REASON_ALREADY_USED in reasons:
+            headline = _ALREADY_USED_HEADLINE
+        lines = [headline, "", FLAGS_HEADING]
+        flag_lines = _flag_lines(parsed)
+        lines.extend(f"- {line}" for line in flag_lines)
+        if not flag_lines:
+            lines.append(NO_FLAGS_LINE)
         notes = [n for n in (risk_notes or []) if isinstance(n, str)]
-    except Exception:  # noqa: BLE001
-        notes = []
-    try:
-        text = explainer.explain(copy.deepcopy(verdict), parsed, list(notes))
-    except Exception:  # noqa: BLE001 - a bad Explainer must not stop the reply
-        text = None
-    if not isinstance(text, str) or not text.strip():
-        try:
-            text = _fallback_text(verdict, notes)
-        except Exception:  # noqa: BLE001
-            text = "\n".join(notes)
-    if code == CONFIRMED:
-        return text
-    text = text.rstrip()
-    if text.endswith(CHECK_REMINDER):
-        return text
-    return f"{text}\n{CHECK_REMINDER}" if text else CHECK_REMINDER
+        if notes:
+            lines.append("")
+            lines.extend(notes)
+        lines.extend(["", CHECK_REMINDER])
+        return "\n".join(lines)
+    except Exception:  # noqa: BLE001 - the owner must always get a reply
+        return CHECK_REMINDER
