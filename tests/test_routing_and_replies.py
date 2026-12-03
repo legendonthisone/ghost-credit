@@ -149,7 +149,7 @@ def test_amount_texts_convert_to_the_same_kobo() -> None:
 
 def test_bad_amount_text_gives_none_and_odd() -> None:
     assert parse_amount_text("N3,30,000") == (None, True)
-    assert build_alert_from_response({"amount": "N3,30,000"}, None).red_flags == ["AMOUNT_FORMAT_ODD"]
+    assert build_alert_from_response({"amount": "N3,30,000"}, None).red_flags == []  # misread, not a flag
 
 
 def test_link_flag_and_warning_sentence() -> None:
@@ -325,3 +325,17 @@ def test_paystack_page_references_are_shaped_and_others_are_not() -> None:
                 "NXG000014261024230546213043779634", "t829947092094373", "T12345"):
         assert not is_paystack_shaped(bad, prefixes, pattern)
     assert compile_pattern("(").pattern == compile_pattern(None).pattern
+
+# --- A model misread of the amount is not a red flag -------------------------
+
+
+def test_screenshot_amount_that_cannot_be_parsed_gives_no_amount_and_no_flag() -> None:
+    alert = build_alert_from_response({"amount": "N3,300.000", "bank": "Sample Bank"}, None)
+    assert alert.amount_kobo is None
+    assert "AMOUNT_FORMAT_ODD" not in alert.red_flags
+
+
+def test_the_same_odd_amount_in_an_sms_still_flags() -> None:
+    sms = parse_sms_alert("Credit alert N3,300.000 Avail Bal: N1.00", "Bank")
+    assert sms.amount_kobo is None
+    assert "AMOUNT_FORMAT_ODD" in sms.red_flags

@@ -202,11 +202,13 @@ def _text_fields_for_rules(data: dict) -> str:
     return "\n".join(part[:2000] for part in parts if type(part) is str)
 
 
-def _screenshot_flags(data: dict, amount_odd: bool, alert_time: datetime | None) -> list[str]:
-    """Collect the red flags for a screenshot: text rules, amount, date, edit signs."""
+def _screenshot_flags(data: dict, alert_time: datetime | None) -> list[str]:
+    """Collect the red flags for a screenshot: text rules, date, edit signs.
+
+    An amount the model misread is NOT a red flag: a blurry image can turn
+    "N3,300,000" into nonsense. The amount is simply left empty instead.
+    """
     flags = set(scan_text_flags(_text_fields_for_rules(data)))
-    if amount_odd:
-        flags.add("AMOUNT_FORMAT_ODD")
     raw_time = data.get("alert_time")
     if type(raw_time) is str and raw_time.strip() and alert_time is None:
         flags.add("DATE_ODD")
@@ -230,7 +232,7 @@ def build_alert_from_response(model_output: object, phash: str | None) -> Parsed
     narration = data.get("narration")
     note = narration if type(narration) is str else data.get("remark")
     currency = data.get("currency")
-    amount_kobo, amount_odd = _amount_from_reply(data)
+    amount_kobo, _misread = _amount_from_reply(data)
     alert_time = _clean_time(data.get("alert_time"))
     balance_text = data.get("available_balance")
     if balance_text is not None:
@@ -247,7 +249,7 @@ def build_alert_from_response(model_output: object, phash: str | None) -> Parsed
         alert_time=alert_time,
         available_balance_kobo=balance,
         claimed_reference=_clean_short_text(data.get("claimed_reference")),
-        red_flags=_screenshot_flags(data, amount_odd, alert_time),
+        red_flags=_screenshot_flags(data, alert_time),
         screenshot_phash=phash,
         beneficiary_bank=_clean_short_text(data.get("beneficiary_bank")),
         beneficiary_name=_clean_short_text(data.get("beneficiary_name")),

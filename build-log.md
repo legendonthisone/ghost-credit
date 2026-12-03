@@ -195,3 +195,7 @@ Credits used today
 - Fixed a regression from the fallback: when the session ID and the NXG reference are both 30 digits but differ, each ID is now judged alone against the printed time, and SESSION_ID_DATE_MISMATCH is raised only if both would flag. If only one flags, the rule is skipped. Other branches are unchanged, and digits are never invented or repaired.
 Credits used today
 - See the Kiro meter.
+## Day 7 later, misread amounts (Sun 29 Nov)
+- A blurry screenshot that the model misread ("N3,300,000" read as nonsense) got AMOUNT_FORMAT_ODD and no amount. On the screenshot path only, an amount that cannot be parsed now gives amount None and no red flag. SMS text still flags AMOUNT_FORMAT_ODD as before.
+Credits used today
+- See the Kiro meter.
