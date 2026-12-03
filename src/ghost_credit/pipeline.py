@@ -40,7 +40,12 @@ from ghost_credit.paystack import (
     verify,
 )
 from ghost_credit.session_id import session_id_date_mismatch
-from ghost_credit.routing import decide_route, parse_hints, parse_prefixes
+from ghost_credit.routing import (
+    compile_pattern,
+    decide_route,
+    parse_hints,
+    parse_prefixes,
+)
 from ghost_credit.screenshot import FakeScreenshotReader, has_payment_details
 from ghost_credit.verdict import (
     CHECK_REMINDER,
@@ -484,6 +489,7 @@ def run_check(
             merged,
             parse_hints(_hints_text(merchant_hints)),
             parse_prefixes(_env_text("PAYSTACK_REF_PREFIXES", ref_prefixes)),
+            compile_pattern(os.environ.get("PAYSTACK_REF_PATTERN")),
         )
         if route.extra_flags:
             merged = dataclasses.replace(

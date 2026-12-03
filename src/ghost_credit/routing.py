@@ -27,11 +27,15 @@ __all__ = [
     "DEFAULT_REF_PREFIXES",
     "parse_prefixes",
     "is_paystack_shaped",
+    "DEFAULT_REF_PATTERN",
+    "compile_pattern",
 ]
 
 MIN_NAME_FRAGMENT = 3
 # Our own Paystack test payments and fixtures use references like "GC-1001".
 DEFAULT_REF_PREFIXES = ("gc-",)  # compared in lower case
+# Paystack payment-page references: capital T, then 12 to 18 digits.
+DEFAULT_REF_PATTERN = r"^T\d{12,18}$"
 _LAST4_RE = re.compile(r"\d{4}")
 _SPACES_RE = re.compile(r"\s+")
 
@@ -102,16 +106,32 @@ def parse_prefixes(raw: object) -> tuple[str, ...]:
     return items or DEFAULT_REF_PREFIXES
 
 
-def is_paystack_shaped(reference: object, prefixes: tuple[str, ...]) -> bool:
-    """True when the reference starts with one of the Paystack prefixes.
+def compile_pattern(raw: object) -> "re.Pattern[str]":
+    """Compile the reference pattern text; blank or invalid gives the default."""
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return re.compile(raw.strip())
+        except re.error:
+            pass
+    return re.compile(DEFAULT_REF_PATTERN)
+
+
+def is_paystack_shaped(
+    reference: object,
+    prefixes: tuple[str, ...],
+    pattern: "re.Pattern[str] | None" = None,
+) -> bool:
+    """True when the reference starts with a Paystack prefix or fits the pattern.
 
     Why: only a reference in our Paystack format can be looked up there. A
     bank reference or a 30-digit session ID must never be sent to Paystack.
     """
     if not isinstance(reference, str) or not reference.strip():
         return False
-    text = reference.strip().lower()
-    return any(text.startswith(prefix) for prefix in prefixes)
+    text = reference.strip()
+    if any(text.lower().startswith(prefix) for prefix in prefixes):
+        return True
+    return (pattern or compile_pattern(None)).search(text) is not None
 
 
 def _has_reference(parsed: ParsedAlert) -> bool:
@@ -124,6 +144,7 @@ def decide_route(
     parsed: ParsedAlert,
     hints: Hints,
     prefixes: tuple[str, ...] = DEFAULT_REF_PREFIXES,
+    pattern: "re.Pattern[str] | None" = None,
 ) -> Route:
     """Choose the route: ask Paystack, or judge the document only.
 
@@ -132,7 +153,7 @@ def decide_route(
     reference that is not Paystack-shaped is never sent to Paystack, and a
     Paystack "not found" can give GHOST only when the reference is shaped.
     """
-    shaped = is_paystack_shaped(parsed.claimed_reference, prefixes)
+    shaped = is_paystack_shaped(parsed.claimed_reference, prefixes, pattern)
     if hints.is_set() and beneficiary_shown(parsed):
         if beneficiary_matches(parsed, hints):
             return Route(True, (), shaped, _has_reference(parsed) and not shaped)

@@ -22,7 +22,7 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
 # with routing switched to "always ask Paystack" so they keep testing what they
 # were written for. A test module that sets ROUTING_REAL = True uses the real
 # routing rules instead.
-def _always_ask_paystack(parsed: Any, hints: Any, prefixes: Any = None) -> Any:
+def _always_ask_paystack(parsed: Any, hints: Any, prefixes: Any = None, pattern: Any = None) -> Any:
     """Stand-in route: always ask Paystack, add no flags."""
     from ghost_credit.routing import Route
 

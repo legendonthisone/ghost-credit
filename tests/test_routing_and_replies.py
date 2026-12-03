@@ -312,3 +312,15 @@ def test_c_non_paystack_reference_never_ghosts_unless_the_ledger_matched(
     assert ref not in [r for r in sent if r is not None] or not ref.strip()
     if result.verdict.code == "NOT_FOUND":
         assert used and ref.strip()
+
+def test_paystack_page_references_are_shaped_and_others_are_not() -> None:
+    from ghost_credit.routing import compile_pattern
+
+    pattern = compile_pattern(None)
+    prefixes = parse_prefixes(None)
+    for good in ("T829947092094373", "T000000000000001", "GC-1001"):
+        assert is_paystack_shaped(good, prefixes, pattern)
+    for bad in ("TRF|2MPTfglcm|2118336160928350208", "1" * 30,
+                "NXG000014261024230546213043779634", "t829947092094373", "T12345"):
+        assert not is_paystack_shaped(bad, prefixes, pattern)
+    assert compile_pattern("(").pattern == compile_pattern(None).pattern
