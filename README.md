@@ -95,7 +95,14 @@ Note: the cases were written by us, so they test rule consistency, not real-worl
 
 ### Receipt benchmark (private receipts, real screenshot reader)
 
-`python scripts/run_receipt_benchmark.py <private-folder>` reads a private folder of labelled receipt images (kept outside this repo), runs each through the real reader with no Paystack key and demo merchant hints, and writes `docs/receipt-benchmark.md`. The report holds only case numbers, labels, verdicts, red-flag codes and amounts. Success means no FAKE or SUSPECTED case returns ALIVE and every amount is read correctly. The result table will be added to this README after the first run.
+`python scripts/run_receipt_benchmark.py <private-folder>` reads a private folder of labelled receipt images (kept outside this repo), runs each through the real reader with no Paystack key and demo merchant hints, and writes `docs/receipt-benchmark.md`. The report holds only case numbers, labels, verdicts, red-flag codes and amounts. Success means no FAKE or SUSPECTED case returns ALIVE and every amount is read correctly. First run (3 Dec 2026, Nova Pro, 14 receipts collected from Nigerian social media):
+
+- 0 of 14 fake or suspected receipts returned ALIVE.
+- The amount was read correctly on 12 of 14.
+- The receipts' own red flags (transfer-request wording, a session ID that contradicts the printed date) caught 3 of 14 on their own.
+- The "not your account" flag (BENEFICIARY_NOT_MERCHANT) fires on almost every row because the benchmark uses a demo merchant, so it is not counted as detection.
+
+Full table, misses included, in [docs/receipt-benchmark.md](docs/receipt-benchmark.md).
 
 ## Pre-existing work
 
