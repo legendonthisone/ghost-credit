@@ -8,7 +8,7 @@ from datetime import datetime
 from ghost_credit.parser import ParsedAlert
 from ghost_credit.paystack import UNAVAILABLE, PaystackResult
 from ghost_credit.pipeline import FALLBACK_REASON, run_check
-from ghost_credit.verdict import CHECK_REMINDER, NOTE_COLLECT, NOTE_WEEKEND
+from ghost_credit.verdict import CHECK_REMINDER, NOTE_COLLECT, time_note
 from pipeline_fakes import (
     FakePaystack,
     RaisingExplainer,
@@ -125,11 +125,11 @@ def test_raising_explainer_still_gives_reply_with_reminder() -> None:
 
 def test_risk_notes_from_friday_afternoon_alert() -> None:
     """An alert time on Friday afternoon adds the weekend note."""
-    friday = datetime(2026, 11, 20, 15, 0)
+    friday = datetime(2026, 11, 21, 15, 0)  # a Saturday
     result = run_check(None, None, b"image", "spa", NOW,
                        reader=RecordingReader(alert_with_amount(alert_time=friday)),
                        paystack_verify=FakePaystack(NO_CHECK), network=RecordingNetwork())
-    assert NOTE_WEEKEND in result.risk_notes
+    assert time_note(friday) in result.risk_notes
 
 
 def test_risk_notes_from_rider_in_alert_text() -> None:

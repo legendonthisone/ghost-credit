@@ -11,7 +11,7 @@ from ghost_credit.parser import ParsedAlert
 from ghost_credit.verdict import risk_notes
 
 ORDER = [
-    "Sent late on a Friday or at the weekend, a common time for fake alerts.",
+    "Receipt time: ",
     "Large amount. Take extra care before releasing goods.",
     "Someone is coming to collect at once. "
     "Do not release goods until the money shows in your bank app.",
@@ -40,7 +40,7 @@ def test_notes_are_an_ordered_unique_subsequence(when, amount, text, threshold) 
     before = copy.deepcopy(parsed)
     notes = risk_notes(parsed, alert_text=text, large_amount_kobo=threshold)  # type: ignore[arg-type]
     assert len(notes) == len(set(notes))
-    positions = [ORDER.index(n) for n in notes]
+    positions = [next(i for i, o in enumerate(ORDER) if n.startswith(o)) for n in notes]
     assert positions == sorted(positions)
     assert parsed == before
 

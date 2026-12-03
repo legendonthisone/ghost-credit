@@ -35,6 +35,7 @@ __all__ = [
     "COLLECTION_TERMS",
     "decide",
     "risk_notes",
+    "time_note",
     "Decision",
     "decide_with_notes",
     "Explainer",
@@ -88,7 +89,10 @@ FLAG_REASONS = {
     "SESSION_ID_DATE_MISMATCH": "The session ID in the receipt does not match the date shown.",
 }
 
-NOTE_WEEKEND = "Sent late on a Friday or at the weekend, a common time for fake alerts."
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+OPEN_HOUR = 8  # banking hours on weekdays: from 08:00 ...
+CLOSE_HOUR = 18  # ... until 18:00 (Lagos time)
 NOTE_LARGE = "Large amount. Take extra care before releasing goods."
 NOTE_LINK = "Do not click any link in this message."
 CONFIRMED_REPLY = "Paystack confirms the money is in. You can release the goods."
@@ -223,13 +227,28 @@ def _to_lagos(moment: datetime) -> datetime:
     return moment.astimezone(_LAGOS)
 
 
-def _is_late_or_weekend(moment: object) -> bool:
-    """True for Friday from 14:00, Saturday or Sunday, in Lagos time."""
+def _is_out_of_hours(moment: object) -> bool:
+    """True for Saturday, Sunday, or a weekday before 08:00 or from 18:00 (Lagos)."""
     if not isinstance(moment, datetime):
         return False
     lagos = _to_lagos(moment)
-    weekday = lagos.weekday()
-    return (weekday == 4 and lagos.hour >= 14) or weekday in (5, 6)
+    return lagos.weekday() >= 5 or not OPEN_HOUR <= lagos.hour < CLOSE_HOUR
+
+
+def time_note(moment: datetime) -> str:
+    """Write the time note from the receipt's own time, shown in Lagos time.
+
+    Example: "Receipt time: Sat 24 Oct, 3:36 AM. Outside normal banking hours,
+    so confirm in your own bank app first."
+    """
+    lagos = _to_lagos(moment)
+    hour12 = lagos.hour % 12 or 12
+    suffix = "AM" if lagos.hour < 12 else "PM"
+    return (
+        f"Receipt time: {_DAYS[lagos.weekday()]} {lagos.day} {_MONTHS[lagos.month - 1]}, "
+        f"{hour12}:{lagos.minute:02d} {suffix}. Outside normal banking hours, "
+        "so confirm in your own bank app first."
+    )
 
 
 def _is_int(value: object) -> bool:
@@ -262,8 +281,9 @@ def risk_notes(
     """
     try:
         notes: list[str] = []
-        if _is_late_or_weekend(getattr(parsed, "alert_time", None)):
-            notes.append(NOTE_WEEKEND)
+        printed = getattr(parsed, "alert_time", None)
+        if _is_out_of_hours(printed):
+            notes.append(time_note(printed))
         amount = getattr(parsed, "amount_kobo", None)
         if _is_int(amount) and amount >= _threshold(large_amount_kobo):
             notes.append(NOTE_LARGE)

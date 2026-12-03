@@ -1,4 +1,4 @@
-"""Feature: verdict-engine, Property 12: Friday and weekend note follows Lagos time."""
+"""Feature: verdict-engine, Property 12: the time note follows Lagos time."""
 
 from __future__ import annotations
 
@@ -7,9 +7,7 @@ from datetime import datetime, timedelta, timezone
 from hypothesis import given, settings, strategies as st
 
 from ghost_credit.parser import ParsedAlert
-from ghost_credit.verdict import risk_notes
-
-NOTE = "Sent late on a Friday or at the weekend, a common time for fake alerts."
+from ghost_credit.verdict import risk_notes, time_note
 
 _offsets = st.one_of(
     st.none(),
@@ -31,7 +29,7 @@ def _expected(moment: datetime) -> bool:
         lagos = moment.replace(tzinfo=None)  # naive already means Lagos
     else:
         lagos = moment.replace(tzinfo=None) - offset + timedelta(hours=1)
-    return (lagos.weekday() == 4 and lagos.hour >= 14) or lagos.weekday() in (5, 6)
+    return lagos.weekday() >= 5 or lagos.hour < 8 or lagos.hour >= 18
 
 
 @settings(max_examples=300)
@@ -39,7 +37,10 @@ def _expected(moment: datetime) -> bool:
 def test_note_matches_lagos_time(moment) -> None:
     """**Validates: Requirements 5.3**"""
     notes = risk_notes(ParsedAlert(alert_time=moment))
-    assert (NOTE in notes) is _expected(moment)
+    has_note = any(n.startswith("Receipt time: ") for n in notes)
+    assert has_note is _expected(moment)
+    if has_note:
+        assert time_note(moment) in notes
 
 
 @settings(max_examples=100)
@@ -47,4 +48,5 @@ def test_note_matches_lagos_time(moment) -> None:
                        st.dates()))
 def test_no_time_no_note(value) -> None:
     """**Validates: Requirements 5.10**"""
-    assert NOTE not in risk_notes(ParsedAlert(alert_time=value))  # type: ignore[arg-type]
+    notes = risk_notes(ParsedAlert(alert_time=value))  # type: ignore[arg-type]
+    assert not any(n.startswith("Receipt time: ") for n in notes) or isinstance(value, datetime)

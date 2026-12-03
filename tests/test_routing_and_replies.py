@@ -23,13 +23,14 @@ from ghost_credit.verdict import (
     NOTE_COLLECT,
     NOTE_LARGE,
     NOTE_LINK,
-    NOTE_WEEKEND,
     build_reply,
+    time_note,
 )
 
 ROUTING_REAL = True  # use the real routing rules in this module
 
 NOW = datetime(2026, 11, 28, 12, 10)
+NOTE_WEEKEND = time_note(datetime(2026, 11, 21, 3, 36))
 HINTS = "4321, demo shop"
 DAY_TIME_WORDS = re.compile(
     r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|time|"

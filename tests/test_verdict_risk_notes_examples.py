@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from ghost_credit.verdict import risk_notes
+from ghost_credit.verdict import risk_notes, time_note
 from verdict_helpers import make_parsed
 
-WEEKEND = "Sent late on a Friday or at the weekend, a common time for fake alerts."
+SAT_0336 = "Receipt time: Sat 24 Oct, 3:36 AM. Outside normal banking hours, so confirm in your own bank app first."
 LARGE = "Large amount. Take extra care before releasing goods."
 COLLECT = (
     "Someone is coming to collect at once. "
@@ -22,33 +22,33 @@ def _notes(when: datetime | None) -> list[str]:
     return risk_notes(make_parsed(alert_time=when))
 
 
-def test_friday_1359_no_note() -> None:
-    assert _notes(FRIDAY.replace(hour=13, minute=59)) == []
+def test_exact_wording_for_saturday_0336() -> None:
+    assert _notes(datetime(2026, 10, 24, 3, 36)) == [SAT_0336]
 
 
-def test_friday_1400_note() -> None:
-    assert _notes(FRIDAY.replace(hour=14)) == [WEEKEND]
+def test_weekday_hours_edges() -> None:
+    assert _notes(datetime(2026, 11, 24, 17, 3)) == []  # Tuesday 17:03
+    assert _notes(datetime(2026, 11, 24, 8, 0)) == []
+    assert _notes(datetime(2026, 11, 24, 17, 59)) == []
+    assert len(_notes(datetime(2026, 11, 24, 7, 59))) == 1
+    assert len(_notes(datetime(2026, 11, 24, 18, 0))) == 1
+    assert _notes(FRIDAY.replace(hour=15)) == []  # Friday afternoon is a normal hour
 
 
-def test_saturday_and_sunday_note() -> None:
-    assert _notes(datetime(2026, 11, 21, 9, 0)) == [WEEKEND]
-    assert _notes(datetime(2026, 11, 22, 9, 0)) == [WEEKEND]
-
-
-def test_monday_and_thursday_no_note() -> None:
-    assert _notes(datetime(2026, 11, 23, 9, 0)) == []
-    assert _notes(datetime(2026, 11, 19, 20, 0)) == []
+def test_saturday_and_sunday_note_all_day() -> None:
+    assert _notes(datetime(2026, 11, 21, 9, 0)) == [time_note(datetime(2026, 11, 21, 9, 0))]
+    assert _notes(datetime(2026, 11, 22, 23, 0))[0].startswith("Receipt time: Sun 22 Nov, 11:00 PM.")
 
 
 def test_aware_time_is_converted_to_lagos() -> None:
     minus5 = timezone(timedelta(hours=-5))
     plus5 = timezone(timedelta(hours=5))
-    # Friday 10:00 at -05:00 is 16:00 in Lagos: note (naive 10:00 would give none).
-    assert _notes(datetime(2026, 11, 20, 10, 0, tzinfo=minus5)) == [WEEKEND]
-    # Saturday 02:00 at +05:00 is Friday 22:00 in Lagos: note.
-    assert _notes(datetime(2026, 11, 21, 2, 0, tzinfo=plus5)) == [WEEKEND]
-    # Sunday 23:30 at -05:00 is Monday 05:30 in Lagos: no note.
-    assert _notes(datetime(2026, 11, 22, 23, 30, tzinfo=minus5)) == []
+    # Friday 10:00 at -05:00 is 16:00 in Lagos: normal hours, no note.
+    assert _notes(datetime(2026, 11, 20, 10, 0, tzinfo=minus5)) == []
+    # Saturday 02:00 at +05:00 is Friday 22:00 in Lagos: note, shown in Lagos time.
+    assert _notes(datetime(2026, 11, 21, 2, 0, tzinfo=plus5))[0].startswith("Receipt time: Fri 20 Nov, 10:00 PM.")
+    # Sunday 23:30 at -05:00 is Monday 05:30 in Lagos: before 08:00, note.
+    assert _notes(datetime(2026, 11, 22, 23, 30, tzinfo=minus5))[0].startswith("Receipt time: Mon 23 Nov, 5:30 AM.")
 
 
 def test_no_time_no_note() -> None:
@@ -86,5 +86,6 @@ def test_collection_words_must_be_whole_words() -> None:
 
 
 def test_all_three_in_order() -> None:
-    parsed = make_parsed(alert_time=FRIDAY.replace(hour=15), amount_kobo=50_000_000)
-    assert risk_notes(parsed, alert_text="rider outside") == [WEEKEND, LARGE, COLLECT]
+    when = datetime(2026, 11, 21, 15, 0)
+    parsed = make_parsed(alert_time=when, amount_kobo=50_000_000)
+    assert risk_notes(parsed, alert_text="rider outside") == [time_note(when), LARGE, COLLECT]

@@ -17,7 +17,7 @@ from verdict_helpers import lookup_results, paystack_inputs, parsed_alerts
 CODE_NAMES = list(RED_FLAG_CODES) + ["TRANSFER_REQUEST_WORDING", "NOT_FOUND"]
 NOTES = st.lists(st.sampled_from([
     "Large amount. Take extra care before releasing goods.",
-    "Sent late on a Friday or at the weekend, a common time for fake alerts.",
+    "Receipt time: Sat 21 Nov, 3:36 AM. Outside normal banking hours, so confirm in your own bank app first.",
 ]), max_size=3, unique=True)
 
 

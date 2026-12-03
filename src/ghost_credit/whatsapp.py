@@ -43,7 +43,11 @@ from ghost_credit.lab import CheckStore, get_store, record_check
 from ghost_credit.ledger import get_used_references
 from ghost_credit.pattern_network import get_network
 from ghost_credit.pipeline import LAGOS, make_paystack_verify, run_check
-from ghost_credit.screenshot import MAX_VISION_IMAGE_BYTES, get_screenshot_reader
+from ghost_credit.screenshot import (
+    MAX_VISION_IMAGE_BYTES,
+    get_screenshot_reader,
+    has_payment_details,
+)
 from ghost_credit.verdict import TemplateExplainer
 
 GRAPH_API_VERSION = "v21.0"
@@ -493,8 +497,9 @@ def _log_check(result: object, deps: dict) -> None:
 def _check_image(message: IncomingMessage, deps: dict) -> object | None:
     """Download and check one image message. None means ask for the SMS text.
 
-    Why: the caption counts as text. With no caption, a screenshot that gives no
-    amount has nothing to check, so the owner is asked for the SMS text.
+    Why: the caption counts as text. A screenshot with any payment details gets
+    the verdict reply, even with no amount. Only a failed download, or an image
+    with no payment details at all, asks the owner for the SMS text.
     """
     image = download_image(message.media_id or "", deps["get"])
     if image is None:
@@ -502,7 +507,7 @@ def _check_image(message: IncomingMessage, deps: dict) -> object | None:
     caption = (message.caption or "")[:_MAX_CAPTION_CHARS]
     result = _check_text(caption, deps, image)
     parsed = getattr(result, "parsed", None)
-    if not caption.strip() and getattr(parsed, "amount_kobo", None) is None:
+    if not caption.strip() and not has_payment_details(parsed):
         return None
     return result
 

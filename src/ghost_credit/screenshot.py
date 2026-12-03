@@ -30,6 +30,7 @@ from ghost_credit.parser import (
 )
 
 _LOG = logging.getLogger("ghost_credit.screenshot")
+_LOG.setLevel(logging.INFO)  # so the one-line vision log shows in Lambda logs
 
 # Settings for the vision reader.
 VISION_MODEL_ID = "amazon.nova-lite-v1:0"
@@ -334,6 +335,40 @@ def _log_vision_failure(step: str, exc: BaseException | None = None) -> None:
     _LOG.warning("vision step %s failed: %s", step, kind)
 
 
+VISION_KEYS = (
+    "amount", "currency", "bank", "reference", "session_id", "date_time",
+    "available_balance", "beneficiary_bank", "beneficiary_name",
+    "beneficiary_account", "status", "remark",
+)
+
+
+def _weekday_read(value: object) -> str:
+    """Return the weekday ("Tue") of the date_time text, or "none". No values leak."""
+    if type(value) is not str:
+        return "none"
+    try:
+        return datetime.fromisoformat(value).strftime("%a")
+    except (ValueError, TypeError):
+        return "none"
+
+
+def vision_log_line(data: dict) -> str:
+    """Build the safe log line: field NAMES found and empty, and the weekday read.
+
+    Never contains a field value, image bytes or model text.
+    """
+    def filled(key: str) -> bool:
+        value = data.get(key)
+        return value is not None and not (type(value) is str and not value.strip())
+
+    found = [k for k in VISION_KEYS if filled(k)]
+    empty = [k for k in VISION_KEYS if not filled(k)]
+    return (
+        f"vision_fields found={','.join(found) or '-'} "
+        f"empty={','.join(empty) or '-'} weekday={_weekday_read(data.get('date_time'))}"
+    )
+
+
 def detect_image_format(image_bytes: object) -> str | None:
     """Return "jpeg" or "png" from the first bytes of the image, else None.
 
@@ -492,6 +527,10 @@ class VisionScreenshotReader:
             if data is None:
                 _log_vision_failure("parse_reply")
                 return ParsedAlert()
+            try:
+                _LOG.info(vision_log_line(data))
+            except Exception:  # noqa: BLE001 - logging must never break a read
+                pass
             return build_alert_from_response(
                 _to_validator_fields(data), _compute_phash(image_bytes)
             )
