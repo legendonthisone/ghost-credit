@@ -1,6 +1,6 @@
 # Ghost Credit
 
-Ghost Credit tells a small shop owner whether a bank "credit alert" is backed by real money, before they release goods. The owner sends the alert SMS text or a screenshot of the transfer to a WhatsApp number and gets a short, fixed-wording answer.
+Ghost Credit helps the person at a small shop's counter spot a fake bank "credit alert" before the goods leave. In many Lagos shops the person taking payment is not the person who holds the bank app, so they cannot simply check the account. Whoever is selling sends the alert SMS text or a screenshot of the transfer to the shop's WhatsApp number and gets a short, fixed-wording answer. Staff never need the owner's bank login to run a check.
 
 | Owner sees | Meaning |
 |---|---|
@@ -10,6 +10,8 @@ Ghost Credit tells a small shop owner whether a bank "credit alert" is backed by
 | UNVERIFIED | Only the document could be judged, and nothing proves it either way. Check first. |
 
 Every answer except ALIVE ends with: "Check your own bank app before releasing goods."
+
+For a plain bank transfer, the bank app still has the final word today. See [What's next](#whats-next).
 
 ## What it does
 
@@ -103,6 +105,12 @@ Note: the cases were written by us, so they test rule consistency, not real-worl
 - The "not your account" flag (BENEFICIARY_NOT_MERCHANT) fires on almost every row because the benchmark uses a demo merchant, so it is not counted as detection.
 
 Full table, misses included, in [docs/receipt-benchmark.md](docs/receipt-benchmark.md).
+
+## What's next
+
+- **Confirm plain bank transfers without the bank app.** Match each receipt against the shop's own bank credit-alert emails, accepted only when the bank's DKIM signature checks out, so the counter can be told "your bank never received this" for payments Paystack cannot see. Not built yet.
+- **Talk to shops first.** Before building it, ask Lagos shop owners, starting at Computer Village, Ikeja, who takes payment when they are not in the shop and how that person knows the money has landed.
+- **Fake Alert Shield.** Plug the PatternNetwork socket into a shared scam-memory service, so one shop's catch warns the next shop before the same scammer walks in.
 
 ## Pre-existing work
 
